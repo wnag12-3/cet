@@ -2,14 +2,15 @@
 <html lang="zh-CN">
 <head>
 <script src="assets/gate.js"></script>
+<script src="assets/icons.js?v=20261218220000"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>四六级刷题</title>
 <meta name="description" content="免费的四六级刷题工具：练习即时判分、模拟考试限时计分、解析模式、错题重练、生词本、专项练习，数据只存在本地浏览器。">
-<link rel="stylesheet" href="assets/styles.css?v=20261217223814">
-<link rel="stylesheet" href="assets/newfeatures.css?v=20261217223814">
-<link rel="stylesheet" href="assets/panel.css?v=20261217223814">
-<link rel="stylesheet" href="assets/ai-card.css?v=20261217223814">
+<link rel="stylesheet" href="assets/styles.css?v=20261218220000">
+<link rel="stylesheet" href="assets/newfeatures.css?v=20261218220000">
+<link rel="stylesheet" href="assets/panel.css?v=20261218220000">
+<link rel="stylesheet" href="assets/ai-card.css?v=20261218220000">
 <style>
   .land-hero { text-align: center; padding: 8px 0 4px; }
   .land-title { font-size: 22px; font-weight: 750; color: var(--ink); margin-bottom: 8px; }
@@ -32,46 +33,46 @@
     background: var(--pri-soft-2); border: 1px solid var(--pri-soft);
     font-size: 13px; color: var(--ink-2); margin-bottom: 16px;
   }
-  .bank-state.bad { background: var(--warm-bg); border-color: #f3ddb8; color: var(--warm); }
+  .bank-state.bad { background: var(--warm-bg); border-color: var(--md-warning-container); color: var(--warm); }
   .bank-state b { color: var(--ink); }
-  /* 醒目提示条（iOS 系统蓝） */
+  /* 醒目提示条（M3 tonal container） */
   .notice-card {
     display: flex; gap: 16px; align-items: flex-start;
     margin-top: 16px; padding: 20px 22px;
-    background: linear-gradient(135deg, #F2F8FF 0%, #EAF3FF 100%);
-    border: 1.5px solid #CFE3FF; border-radius: var(--radius);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 18px 40px -22px rgba(0, 122, 255, .3);
+    background: var(--md-secondary-container);
+    border: 0; border-radius: var(--shape-lg);
+    box-shadow: var(--elev-1);
   }
   .notice-ico {
     font-size: 28px; line-height: 1; flex: none;
-    width: 50px; height: 50px; border-radius: 13px;
-    background: #fff; border: 1px solid #CFE3FF;
+    width: 50px; height: 50px; border-radius: var(--shape-md);
+    background: var(--md-surface-container-lowest);
     display: flex; align-items: center; justify-content: center;
   }
   .notice-body { flex: 1; min-width: 0; }
   .notice-title {
-    font-size: 16px; font-weight: 750; color: #0a4a9e;
-    margin-bottom: 7px; letter-spacing: .2px;
+    font-size: 16px; font-weight: 500; color: var(--md-on-secondary-container);
+    margin-bottom: 7px; letter-spacing: 0;
   }
-  .notice-text { font-size: 13.5px; color: #3C5A80; line-height: 1.75; }
-  .notice-text strong { color: #0a4a9e; font-weight: 700; }
+  .notice-text { font-size: 13.5px; color: var(--md-on-secondary-container); line-height: 1.75; opacity: .9; }
+  .notice-text strong { color: var(--md-on-secondary-container); font-weight: 700; }
   .notice-steps {
     margin-top: 11px; padding: 9px 12px;
-    background: rgba(255, 255, 255, .7); border-radius: 9px;
-    font-size: 12.5px; color: #3C5A80; line-height: 1.9;
+    background: rgba(255, 255, 255, .5); border-radius: var(--shape-sm);
+    font-size: 12.5px; color: var(--md-on-secondary-container); line-height: 1.9;
   }
   .notice-steps span {
     display: inline-flex; align-items: center; justify-content: center;
     width: 17px; height: 17px; border-radius: 50%;
-    background: #007AFF; color: #fff; font-size: 10.5px; font-weight: 700;
+    background: var(--md-primary); color: var(--md-on-primary); font-size: 10.5px; font-weight: 700;
     margin-right: 3px; vertical-align: 1px;
   }
   .notice-acts { display: flex; gap: 8px; margin-top: 13px; flex-wrap: wrap; }
   .notice-acts .btn.primary {
-    background: var(--pri);
-    box-shadow: 0 8px 18px -10px rgba(0, 122, 255, .8);
+    background: var(--md-primary); color: var(--md-on-primary);
+    box-shadow: var(--elev-1);
   }
-  .notice-acts .btn.primary:hover { background: var(--pri-2); }
+  .notice-acts .btn.primary:hover { background: var(--md-primary); box-shadow: var(--elev-2); }
   .notice-card.off { display: none; }
   @media (max-width: 560px) {
     .notice-card { flex-direction: column; padding: 16px; }
@@ -79,6 +80,7 @@
   }
 
 </style>
+  <link rel="stylesheet" href="assets/paper-ink.css?v=20261218220000">
 </head>
 <body>
 
@@ -101,7 +103,7 @@
 <main class="wrap">
   <section class="card" style="margin-top:-28px;position:relative;z-index:2">
     <div class="bank-state" id="bankState">
-      <span>📚</span>
+      <span data-icon="book"></span>
       <span id="bankStateText">正在加载题库…</span>
     </div>
 
@@ -200,17 +202,17 @@
     </div>
     <div class="ai-grid">
       <div class="ai-feat">
-        <div class="ai-feat-ico">🔍</div>
+        <div class="ai-feat-ico" data-icon="search"></div>
         <div class="ai-feat-t">查词给语境义</div>
         <div class="ai-feat-d">点单词时告诉你它在<strong>这一句话里</strong>的意思，比如 <em>laid off</em> 会解释成「被解雇」而不是「放置」</div>
       </div>
       <div class="ai-feat">
-        <div class="ai-feat-ico">📝</div>
+        <div class="ai-feat-ico" data-icon="pen"></div>
         <div class="ai-feat-t">长难句精析</div>
         <div class="ai-feat-d">划句后给出通顺译文、成分拆解、从句作用和<strong>易错点提醒</strong>，比规则分析准得多</div>
       </div>
       <div class="ai-feat">
-        <div class="ai-feat-ico">💰</div>
+        <div class="ai-feat-ico" data-icon="coin"></div>
         <div class="ai-feat-t">几乎不花钱</div>
         <div class="ai-feat-d">一次查词约 ¥0.0001，正常刷题<strong>一个月不到 1 元</strong>，也可以完全不用</div>
       </div>
@@ -223,7 +225,7 @@
 
   <!-- 醒目提示：换设备前先备份 -->
   <section class="notice-card" id="noticeCard">
-    <div class="notice-ico">💾</div>
+    <div class="notice-ico" data-icon="save"></div>
     <div class="notice-body">
       <div class="notice-title">换设备 / 换浏览器前，请先备份你的学习记录</div>
       <div class="notice-text">
