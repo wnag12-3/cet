@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="assets/gate.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设置 · AI 增强</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="stylesheet" href="assets/styles.css?v=20261217223747">
+<link rel="stylesheet" href="assets/newfeatures.css?v=20261217223747">
+<style>
+  .set-wrap { max-width: 760px; margin: 0 auto; padding: 0 18px; }
+  .set-card {
+    background: #fff; border: 1px solid var(--line-2); border-radius: 16px;
+    box-shadow: var(--shadow); padding: 20px 22px 22px; margin-top: 16px;
+  }
+  .set-card h2 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+  .set-desc { font-size: 13px; color: var(--muted); line-height: 1.7; margin-bottom: 16px; }
+
+  .set-row { margin-bottom: 16px; }
+  .set-row:last-child { margin-bottom: 0; }
+  .set-lab {
+    display: block; font-size: 12.5px; font-weight: 700; color: var(--ink-2);
+    margin-bottom: 6px; letter-spacing: .2px;
+  }
+  .set-lab em { font-style: normal; font-weight: 500; color: var(--muted); margin-left: 6px; }
+  .set-in {
+    width: 100%; padding: 10px 13px; font-size: 14px;
+    border: 1px solid var(--line); border-radius: 11px; outline: none;
+    color: var(--ink); background: #fff; font-family: var(--mono);
+  }
+  .set-in:focus { border-color: var(--pri); box-shadow: 0 0 0 3px var(--pri-soft); }
+  .set-in.normal { font-family: var(--font); }
+  .set-hint { font-size: 11.5px; color: var(--muted); margin-top: 5px; line-height: 1.6; }
+  .set-hint a { color: var(--pri); }
+
+  .set-toggle {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; padding: 13px 15px;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--pri-soft-2);
+  }
+  .set-toggle.on { border-color: var(--pri); background: var(--pri-soft); }
+  .set-toggle-t { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .set-toggle-d { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .switch {
+    position: relative; width: 46px; height: 26px; flex: none;
+    border-radius: 999px; background: #c8d3cd; cursor: pointer;
+    transition: background .2s; border: 0;
+  }
+  .switch::after {
+    content: ''; position: absolute; top: 3px; left: 3px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; transition: transform .2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  }
+  .switch.on { background: var(--pri); }
+  .switch.on::after { transform: translateX(20px); }
+
+  .set-acts { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 16px; }
+  .set-msg {
+    margin-top: 12px; padding: 10px 13px; border-radius: 10px;
+    font-size: 13px; line-height: 1.65; display: none;
+  }
+  .set-msg.show { display: block; }
+  .set-msg.ok { background: var(--pri-soft-2); border: 1px solid var(--pri-soft); color: var(--pri); }
+  .set-msg.err { background: var(--red-bg); border: 1px solid #e6cfcb; color: var(--red); }
+  .set-msg.info { background: var(--warm-bg); border: 1px solid #f3ddb8; color: var(--warm); }
+
+  .sc-ai-hint,
+  .wc-ai-hint-d,
+  .wc-ai-hint-a {
+    /* 占位，实际样式在 newfeatures.css */
+  }
+
+  .warn-box {
+    padding: 12px 14px; border-radius: 11px; font-size: 12.5px; line-height: 1.7;
+    background: var(--warm-bg); border: 1px solid #f3ddb8; color: var(--warm);
+    margin-bottom: 16px;
+  }
+  .warn-box b { color: #7a4a0e; }
+
+  .stat-line {
+    display: flex; gap: 18px; flex-wrap: wrap;
+    font-size: 12.5px; color: var(--muted); margin-top: 10px;
+  }
+  .stat-line b { color: var(--ink-2); }
+
+  .preview-box {
+    margin-top: 14px; padding: 14px 16px; border-radius: 12px;
+    background: var(--pri-soft-2); border: 1px solid var(--pri-soft);
+    font-size: 13px; line-height: 1.8; display: none;
+  }
+  .preview-box.show { display: block; }
+  .preview-box b { color: var(--pri); }
+
+  .set-promo {
+    margin-top: 14px; padding: 13px 16px; border-radius: 12px;
+    background: linear-gradient(135deg, #f4f1fd 0%, #f1f8f5 100%);
+    border: 1px solid #ddd6f5;
+  }
+  .set-promo.off { display: none; }
+  .set-promo-t { font-size: 13px; font-weight: 700; color: var(--violet); margin-bottom: 8px; }
+  .set-promo-l { display: flex; flex-direction: column; gap: 5px; }
+  .set-promo-l > div { font-size: 12.5px; color: var(--ink-2); line-height: 1.65; }
+  .set-promo-l b {
+    color: var(--violet); font-weight: 700;
+    display: inline-block; min-width: 34px;
+  }
+  .set-promo-l strong { color: var(--ink); }
+
+  /* 诊断结果 */
+  .diag-box { margin-top: 12px; display: none; }
+  .diag-box.show { display: block; }
+  .diag-item {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 10px 13px; border-radius: 10px; margin-bottom: 7px;
+    font-size: 12.5px; line-height: 1.65;
+  }
+  .diag-item.ok { background: var(--pri-soft-2); border: 1px solid var(--pri-soft); color: var(--pri); }
+  .diag-item.bad { background: var(--red-bg); border: 1px solid #e6cfcb; color: var(--red); }
+  .diag-ico { flex: none; font-size: 13px; line-height: 1.5; }
+  .diag-body { flex: 1; min-width: 0; }
+  .diag-name { font-weight: 700; margin-bottom: 2px; }
+  .diag-detail { color: var(--ink-2); word-break: break-word; }
+  .diag-item.ok .diag-detail { color: #0a5d4f; }
+  .diag-item.bad .diag-detail { color: #8f2d23; }
+</style>
+</head>
+<body>
+
+<header class="top slim" style="padding:22px 0 40px">
+  <div class="wrap top-inner">
+    <div class="brand">
+      <span class="logo">CET</span>
+      <div>
+        <h1>设置</h1>
+        <p class="sub">AI 增强 · 查词语境义 · 句子精析</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <a class="btn top-btn top-home" href="index.html">← 返回首页</a>
+      <a class="btn top-btn" href="practice.html">去刷题</a>
+    </div>
+  </div>
+</header>
+
+<main class="set-wrap">
+
+  <section class="set-card">
+    <h2>AI 增强</h2>
+    <p class="set-desc">
+      开启后，点单词会结合句子给出<strong>语境义</strong>，划句分析会给出<strong>专业级译文和结构拆解</strong>。
+      关闭或未配置时，自动使用本地词库和规则分析，功能不受影响。
+    </p>
+
+    <div class="set-toggle" id="toggleBox">
+      <div>
+        <div class="set-toggle-t">启用 AI 增强</div>
+        <div class="set-toggle-d" id="toggleDesc">未开启，当前使用本地词库</div>
+      </div>
+      <button type="button" class="switch" id="swEnabled" role="switch" aria-checked="false"></button>
+    </div>
+
+    <div class="set-promo" id="setPromo">
+      <div class="set-promo-t">💡 开启后能做什么</div>
+      <div class="set-promo-l">
+        <div><b>查词</b>　点单词时告诉你它在<strong>这句话里</strong>的具体意思，不只是词典释义</div>
+        <div><b>句子</b>　划句分析给出通顺译文、成分拆解、语法点和易错提示</div>
+        <div><b>成本</b>　一次查词约 ¥0.0001，正常刷题一个月不到 1 元</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="set-card">
+    <h2>接口配置</h2>
+    <p class="set-desc">
+      Key 只保存在你当前这台设备的浏览器里，<strong>不会上传到任何服务器</strong>。
+    </p>
+
+    <div class="warn-box">
+      <b>提醒：</b>AI 功能只在你自己的浏览器生效。把网站发给别人时，他们浏览器里没有你的 Key，会自动用本地词库，不会消耗你的额度。
+    </div>
+
+    <div class="set-row">
+      <label class="set-lab" for="fEndpoint">接口地址 <em>兼容 OpenAI 格式</em></label>
+      <input type="text" id="fEndpoint" class="set-in" placeholder="https://maas.qianwenai.com/compatible-mode/v1" autocomplete="off" spellcheck="false">
+      <div class="set-hint">
+        千问兼容模式：<code>https://maas.qianwenai.com/compatible-mode/v1</code><br>
+        以后部署了自建代理，把这里换成代理地址并打开下面的「使用代理」即可。
+      </div>
+    </div>
+
+    <div class="set-row">
+      <label class="set-lab" for="fKey">API Key <em>不会上传</em></label>
+      <input type="password" id="fKey" class="set-in" placeholder="sk-..." autocomplete="off" spellcheck="false">
+      <div class="set-hint">到 <a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener">阿里云百炼控制台</a> 创建，形如 sk-xxxx</div>
+    </div>
+
+    <div class="set-row">
+      <label class="set-lab" for="fModel">模型</label>
+      <select id="fModel" class="set-in normal">
+        <option value="qwen-flash">qwen-flash（最快最便宜）</option>
+        <option value="qwen-turbo">qwen-turbo（最便宜，推荐）</option>
+        <option value="qwen-plus">qwen-plus（更准，略贵）</option>
+        <option value="qwen-max">qwen-max（最贵，一般用不到）</option>
+        <option value="deepseek-chat">deepseek-chat（仅 DeepSeek 平台可用）</option>
+        <option value="gpt-4o-mini">gpt-4o-mini（仅 OpenAI 平台可用）</option>
+      </select>
+      <div class="set-hint">
+        <b style="color:var(--warn)">模型要和平台匹配</b>：千问的 Key 只能用 qwen-* 系列，DeepSeek 的 Key 只能用 deepseek-*。混用会报 401。<br>
+        </div>
+
+    <div class="set-row">
+      <div class="set-toggle" id="proxyBox">
+        <div>
+          <div class="set-toggle-t">使用代理服务器</div>
+          <div class="set-toggle-d">开启后不发送 Key，由服务端注入（部署了代理再开）</div>
+        </div>
+        <button type="button" class="switch" id="swProxy" role="switch" aria-checked="false"></button>
+      </div>
+    </div>
+
+    <div class="set-acts">
+      <button type="button" class="btn primary" id="btnSave">保存配置</button>
+      <button type="button" class="btn ghost" id="btnTest">测试连接</button>
+      <button type="button" class="btn ghost" id="btnDiag">诊断问题</button>
+      <button type="button" class="btn ghost" id="btnClearCache">清空 AI 缓存</button>
+    </div>
+
+    <div class="set-msg" id="msg"></div>
+    <div class="diag-box" id="diagBox"></div>
+    <div class="stat-line" id="statLine"></div>
+  </section>
+
+  <section class="set-card">
+    <h2>效果预览</h2>
+    <p class="set-desc">配置好之后，点下面的按钮看看实际效果。</p>
+    <div class="set-acts">
+      <button type="button" class="btn ghost" id="btnDemoWord">试分析一个单词</button>
+      <button type="button" class="btn ghost" id="btnDemoSent">试分析一个长难句</button>
+    </div>
+    <div class="preview-box" id="preview"></div>
+  </section>
+
+  <footer class="foot">
+    AI 功能为可选项，关闭后网站功能完整可用。<br>
+    Key 仅存于本浏览器 localStorage（<code>cet_ai_cfg</code>），清除浏览器数据会一并清除。
+  </footer>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="assets/deploy-config.js"></script>
+<script src="assets/ai.js?v=20261217223747"></script>
+<script>
+(function () {
+  'use strict';
+  var AI = window.CETAI;
+  if (!AI) return;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var cfg = AI.getCfg();
+
+  /* ---------- 回填表单 ---------- */
+  $('fEndpoint').value = cfg.endpoint || '';
+  $('fKey').value = cfg.apiKey || '';
+  var sel = $('fModel');
+  var found = false;
+  for (var i = 0; i < sel.options.length; i++) {
+    if (sel.options[i].value === cfg.model) { sel.selectedIndex = i; found = true; break; }
+  }
+  if (!found && cfg.model) {
+    var op = document.createElement('option');
+    op.value = cfg.model; op.textContent = cfg.model;
+    sel.appendChild(op); sel.value = cfg.model;
+  }
+
+  function syncSwitches() {
+    var box = $('toggleBox'), sw = $('swEnabled');
+    var on = !!cfg.enabled;
+    sw.classList.toggle('on', on);
+    sw.setAttribute('aria-checked', String(on));
+    box.classList.toggle('on', on);
+    $('toggleDesc').textContent = on
+      ? (AI.isReady() ? '已开启，查词和句子分析会调用 AI' : '已开启，但还没填 Key，暂不生效')
+      : '未开启，当前使用本地词库';
+
+    // 开启且可用后，隐藏「开启后能做什么」的说服性文案
+    var promo = $('setPromo');
+    if (promo) promo.classList.toggle('off', on && AI.isReady());
+
+    var pb = $('proxyBox'), sp = $('swProxy');
+    var pon = !!cfg.useProxy;
+    sp.classList.toggle('on', pon);
+    sp.setAttribute('aria-checked', String(pon));
+    pb.classList.toggle('on', pon);
+  }
+
+  function refreshStat() {
+    $('statLine').innerHTML = '缓存条目：<b>' + AI.cacheSize() + '</b>'
+      + '　·　当前状态：<b>' + (AI.isReady() ? '可用' : '未启用') + '</b>';
+  }
+
+  function msg(t, type) {
+    var m = $('msg');
+    m.textContent = t;
+    m.className = 'set-msg show ' + (type || 'info');
+  }
+
+  syncSwitches();
+  refreshStat();
+
+  /* ---------- 开关 ---------- */
+  $('swEnabled').addEventListener('click', function () {
+    cfg = AI.getCfg();
+    AI.saveCfg({ enabled: !cfg.enabled });
+    cfg = AI.getCfg();
+    syncSwitches();
+    refreshStat();
+  });
+
+  $('swProxy').addEventListener('click', function () {
+    cfg = AI.getCfg();
+    AI.saveCfg({ useProxy: !cfg.useProxy });
+    cfg = AI.getCfg();
+    syncSwitches();
+  });
+
+  /* ---------- 保存 ---------- */
+  $('btnSave').addEventListener('click', function () {
+    var ep = ($('fEndpoint').value || '').trim();
+    var key = ($('fKey').value || '').trim();
+    var model = $('fModel').value;
+
+    if (ep && !/^https?:\/\//i.test(ep)) { msg('接口地址要以 http:// 或 https:// 开头', 'err'); return; }
+    if (key && !/^[A-Za-z0-9_\-\.]{12,}$/.test(key)) { msg('API Key 格式看起来不对，请检查是否完整', 'err'); return; }
+
+    var ok = AI.saveCfg({ endpoint: ep || undefined, apiKey: key, model: model });
+    if (!ok) { msg('保存失败：浏览器存储不可用（可能是无痕模式）', 'err'); return; }
+    cfg = AI.getCfg();
+    syncSwitches();
+    refreshStat();
+    msg('已保存。' + (AI.isReady() ? 'AI 已可用，去刷题页试试。' : '还需要打开上方开关并填好 Key 才会生效。'), 'ok');
+  });
+
+  /* ---------- 测试 ---------- */
+  $('btnTest').addEventListener('click', function () {
+    var btn = this;
+    var ep = ($('fEndpoint').value || '').trim();
+    var key = ($('fKey').value || '').trim();
+    var model = $('fModel').value;
+    AI.saveCfg({ endpoint: ep, apiKey: key, model: model });
+    cfg = AI.getCfg();
+
+    if (!cfg.endpoint) { msg('请先填写接口地址', 'err'); return; }
+    if (!cfg.useProxy && !cfg.apiKey) { msg('请先填写 API Key', 'err'); return; }
+
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '测试中…';
+    msg('正在连接 ' + cfg.endpoint + ' …', 'info');
+
+    AI.test().then(function (r) {
+      btn.disabled = false;
+      btn.textContent = old;
+      msg('连接成功　用时 ' + r.ms + ' ms　模型 ' + r.model + '　返回："' + r.reply + '"', 'ok');
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      msg('连接失败：' + (e && e.message ? e.message : '未知错误')
+        + '　请检查 Key 是否有效、接口地址是否正确、网络是否通畅。', 'err');
+    });
+  });
+
+  /* ---------- 清缓存 ---------- */
+  $('btnClearCache').addEventListener('click', function () {
+    AI.clearCache();
+    refreshStat();
+    msg('AI 缓存已清空', 'ok');
+  });
+
+  /* ---------- 诊断 ---------- */
+  $('btnDiag').addEventListener('click', function () {
+    var btn = this;
+    var box = $('diagBox');
+    // 先把表单里的值存进去，再诊断
+    AI.saveCfg({
+      endpoint: ($('fEndpoint').value || '').trim(),
+      apiKey: ($('fKey').value || '').trim(),
+      model: $('fModel').value
+    });
+
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '诊断中…';
+    box.className = 'diag-box show';
+    box.innerHTML = '<div class="diag-item ok"><span class="diag-ico">⏳</span><div class="diag-body"><div class="diag-detail">正在检查…</div></div></div>';
+
+    AI.diagnose().then(function (steps) {
+      btn.disabled = false;
+      btn.textContent = old;
+      var html = '';
+      steps.forEach(function (s) {
+        html += '<div class="diag-item ' + (s.ok ? 'ok' : 'bad') + '">'
+          + '<span class="diag-ico">' + (s.ok ? '✓' : '✕') + '</span>'
+          + '<div class="diag-body"><div class="diag-name">' + s.name + '</div>'
+          + '<div class="diag-detail">' + s.detail + '</div></div></div>';
+      });
+      var allOk = steps.every(function (s) { return s.ok; });
+      if (allOk) {
+        html += '<div class="diag-item ok"><span class="diag-ico">🎉</span><div class="diag-body">'
+          + '<div class="diag-name">全部正常</div><div class="diag-detail">可以点「测试连接」或直接去刷题页使用 AI。</div></div></div>';
+      }
+      box.innerHTML = html;
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = old;
+      box.innerHTML = '<div class="diag-item bad"><span class="diag-ico">✕</span><div class="diag-body">'
+        + '<div class="diag-name">诊断失败</div><div class="diag-detail">' + (e && e.message ? e.message : '未知错误') + '</div></div></div>';
+    });
+  });
+
+  /* ---------- 演示 ---------- */
+  $('btnDemoWord').addEventListener('click', function () {
+    runDemo('word');
+  });
+  $('btnDemoSent').addEventListener('click', function () {
+    runDemo('sent');
+  });
+
+  function runDemo(kind) {
+    var box = $('preview');
+    if (!AI.isReady()) {
+      box.className = 'preview-box show';
+      box.innerHTML = 'AI 还没启用。请先打开开关、填好 Key 并保存。';
+      return;
+    }
+    box.className = 'preview-box show';
+    box.innerHTML = '请求中…';
+
+    if (kind === 'word') {
+      AI.explainWord('laid', 'Those over 45 make up the bulk of the long-term unemployed. Getting back into work after you\'ve been laid off is even harder.')
+        .then(function (r) {
+          box.innerHTML = '<b>' + r.word + '</b>　' + (r.phonetic || '') + '　' + (r.pos || '') + '<br>'
+            + '语境义：<b>' + (r.sense || '—') + '</b><br>'
+            + '说明：' + (r.explain || '—') + '<br>'
+            + '通用释义：' + (r.defs.join('；') || '—') + '<br>'
+            + '四级常考：' + (r.cet4.join('；') || '—');
+        })
+        .catch(function (e) {
+          box.innerHTML = '失败：' + (e && e.message ? e.message : '未知错误');
+        });
+    } else {
+      AI.analyzeSentence('Whether or not to buy organic is a personal decision, said Mike von Massow, professor of Food Agriculture.')
+        .then(function (r) {
+          var s = '<b>译文：</b>' + (r.translation || '—') + '<br>';
+          if (r.structure) s += '<b>结构：</b>' + r.structure + '<br>';
+          if (r.spine && (r.spine.en || r.spine.zh)) s += '<b>主干：</b>' + (r.spine.en || '') + '　' + (r.spine.zh || '') + '<br>';
+          if (r.parts && r.parts.length) {
+            s += '<b>成分：</b><br>';
+            r.parts.forEach(function (p) { s += '　· ' + p.role + '：' + p.text + (p.note ? '（' + p.note + '）' : '') + '<br>'; });
+          }
+          if (r.points && r.points.length) {
+            s += '<b>语法点：</b><br>';
+            r.points.forEach(function (p) { s += '　· ' + p.name + '：' + p.detail + '<br>'; });
+          }
+          box.innerHTML = s;
+        })
+        .catch(function (e) {
+          box.innerHTML = '失败：' + (e && e.message ? e.message : '未知错误');
+        });
+    }
+  }
+
+})();
+</script>
+</body>
+</html>
