@@ -304,7 +304,7 @@
     /* ---- 无记录：引导状态 ---- */
     if (!panel.hasHistory) {
       h += '<div class="lp-empty">';
-      h += '<div class="lp-empty-ico">📊</div>';
+      h += '<div class="lp-empty-ico" data-icon="chart"></div>';
       h += '<div class="lp-empty-t">还没有练习记录</div>';
       h += '<div class="lp-empty-d">完成第一套练习后，这里会显示你的练习天数、答题量和各题型正确率。</div>';
       h += '<div class="lp-empty-acts"><a class="btn primary" href="practice.html">开始第一次练习 →</a></div>';
@@ -425,7 +425,7 @@
       var noWrong = (handlers.wrongCount || 0) === 0;
       var noVocab = (handlers.vocabCount || 0) === 0;
       h += '<div class="rv-empty">';
-      h += '<div class="rv-empty-ico">✅</div>';
+      h += '<div class="rv-empty-ico" data-icon="check"></div>';
       h += '<div class="rv-empty-t">今天没有待复习的内容</div>';
       h += '<div class="rv-empty-d">';
       if (noWrong && noVocab) {
@@ -445,7 +445,7 @@
 
     /* ---- 全部完成 ---- */
     if (list.allDone) {
-      h += '<div class="rv-done-tip">🎉 今天的复习清单已全部完成，明天再来看看。</div>';
+      h += '<div class="rv-done-tip"><span class="ico-inline" data-icon="check"></span>今天的复习清单已全部完成，明天再来看看。</div>';
     }
 
     /* ---- 错题项 ---- */
