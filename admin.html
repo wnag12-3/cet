@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="assets/gate.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>题库管理 · 仅管理员</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="题库导入与管理（管理员页面）。">
+<link rel="stylesheet" href="assets/styles.css?v=20261217223814">
+<link rel="stylesheet" href="assets/newfeatures.css?v=20261217223814">
+<style>
+  .lock-wrap { max-width: 420px; margin: 72px auto; }
+  .lock-card {
+    background: #fff; border: 1px solid var(--line-2); border-radius: 16px;
+    box-shadow: var(--shadow); padding: 28px 26px 26px; text-align: center;
+  }
+  .lock-ico { font-size: 32px; line-height: 1; margin-bottom: 12px; }
+  .lock-title { font-size: 17px; font-weight: 750; color: var(--ink); margin-bottom: 6px; }
+  .lock-sub { font-size: 13px; color: var(--muted); margin-bottom: 18px; line-height: 1.6; }
+  .lock-input {
+    width: 100%; padding: 11px 14px; font-size: 15px; text-align: center;
+    border: 1px solid var(--line); border-radius: 11px; outline: none;
+    color: var(--ink); background: #fff; letter-spacing: 2px;
+  }
+  .lock-input:focus { border-color: var(--pri); box-shadow: 0 0 0 3px var(--pri-soft); }
+  .lock-err { color: var(--red); font-size: 12.5px; margin-top: 9px; min-height: 18px; }
+  .lock-btn { width: 100%; margin-top: 6px; }
+  .lock-tip { font-size: 11.5px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
+  .publish-box {
+    margin-top: 14px; padding: 14px 16px; border-radius: 12px;
+    background: var(--pri-soft-2); border: 1px solid var(--pri-soft);
+  }
+  .publish-box h3 { font-size: 13.5px; font-weight: 700; color: var(--ink); margin: 0 0 6px; }
+  .publish-box p { font-size: 12.5px; color: var(--muted); line-height: 1.65; margin: 0 0 10px; }
+  .publish-box code {
+    font-family: var(--mono); font-size: 11.5px; background: #fff;
+    padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line);
+  }
+</style>
+</head>
+<body>
+
+<!-- 密码锁 -->
+<section id="lockView">
+  <div class="wrap lock-wrap">
+    <div class="lock-card">
+      <div class="lock-ico">🔒</div>
+      <div class="lock-title">题库管理</div>
+      <div class="lock-sub">这个页面只给管理员用<br>普通做题请回 <a href="practice.html">刷题页</a></div>
+      <input type="password" id="lockInput" class="lock-input" placeholder="输入管理密码" autocomplete="off">
+      <div class="lock-err" id="lockErr"></div>
+      <button type="button" class="btn primary lock-btn" id="lockBtn">进入</button>
+      <div class="lock-tip" id="lockTip">首次使用请先设置密码</div>
+    </div>
+  </div>
+</section>
+
+<!-- 管理界面 -->
+<div id="adminView" hidden>
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand">
+      <span class="logo">CET</span>
+      <div>
+        <h1>题库管理</h1>
+        <p class="sub">管理员页面 · 导入 / 发布 / 备份</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="pill">仅管理员</span>
+      <a class="btn top-btn" href="practice.html">开始刷题 →</a>
+      <button type="button" class="btn top-btn" id="btnLock">锁定</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stats" id="stats" aria-label="题库统计"></section>
+  <div id="serverNotice" hidden style="margin:12px 0 0;padding:12px 16px;border-radius:12px;background:#e8f6ee;border:1px solid #b7e2c8;color:#185a37;font-size:12.5px;line-height:1.75"></div>
+
+  <!-- 发布到共享文件 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>发布题库</h2>
+      <span class="hint">站点共享题库由构建脚本生成并已发布；本机题库仅供备份</span>
+    </div>
+    <div class="publish-box">
+      <h3>发布步骤</h3>
+      <p id="publishStep">点下面按钮下载 <code>bank.json</code>，放到网站目录的 <code>data/</code> 下覆盖同名文件。之后任何人打开刷题页都会读到这份题库，不需要也不允许自己导入。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn primary" id="btnPublish">下载 bank.json（发布用）</button>
+        <button type="button" class="btn ghost" id="btnPublishMeta">查看当前题库信息</button>
+      </div>
+      <div id="publishInfo" style="margin-top:10px;font-size:12.5px;color:var(--muted)"></div>
+    </div>
+  </section>
+
+  <!-- 导入 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>导入题库</h2>
+      <span class="hint">支持 JSON / CSV / Excel (.xlsx)　·　本机导入只在这台浏览器生效</span>
+    </div>
+
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="选择或拖入题库文件">
+      <div class="drop-ico" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>
+        </svg>
+      </div>
+      <div class="drop-title">拖拽文件到这里，或 <u>点击选择文件</u></div>
+      <div class="drop-sub">JSON：完整题库，可一次导入多套试卷 · CSV / Excel：按行录入的扁平题库</div>
+      <input type="file" id="file" accept=".json,.csv,.xlsx,.xls,application/json,text/csv" multiple hidden>
+    </div>
+
+    <div class="import-opts">
+      <span class="opt-label">同 ID 试卷已存在时：</span>
+      <label class="radio"><input type="radio" name="merge" value="overwrite" checked> 覆盖旧试卷</label>
+      <label class="radio"><input type="radio" name="merge" value="skip"> 跳过，保留旧试卷</label>
+    </div>
+
+    <div class="tpl-row">
+      <span class="tpl-label">没有文件？</span>
+      <button type="button" class="btn ghost sm" id="btnDemo">载入示例题库（20 题）</button>
+      <button type="button" class="btn ghost sm" id="btnDlJson">下载示例 JSON</button>
+      <button type="button" class="btn ghost sm" id="btnDlCsv">下载 CSV 模板</button>
+      <a class="btn ghost sm" href="docs/题库格式说明.md" target="_blank" rel="noopener">题库格式说明</a>
+    </div>
+
+    <div id="report" hidden></div>
+  </section>
+
+  <!-- 题库列表 -->
+  <section class="card">
+    <div class="card-head">
+      <h2>我的题库</h2>
+      <div class="head-actions">
+        <button type="button" class="btn ghost sm" id="btnExportAll">导出全部 JSON</button>
+        <button type="button" class="btn danger-ghost sm" id="btnClear">清空题库</button>
+      </div>
+    </div>
+
+    <div class="filters">
+      <div class="chips" id="levelChips" role="tablist" aria-label="按级别筛选">
+        <button type="button" class="chip on" data-level="ALL">全部</button>
+        <button type="button" class="chip" data-level="CET4">四级</button>
+        <button type="button" class="chip" data-level="CET6">六级</button>
+      </div>
+      <input type="search" id="search" class="search" placeholder="搜索试卷标题 / ID / 题目关键词" autocomplete="off">
+    </div>
+
+    <div id="paperList"></div>
+    <div class="empty" id="empty" hidden></div>
+  </section>
+
+  <footer class="foot">
+    这是管理员页面，普通用户不需要访问。<br>
+    站点共享题库 <code>data/bank.json</code> 由构建脚本生成，首页与刷题页自动读取；本机导入的题库只存在这台浏览器。
+  </footer>
+</main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="assets/demo-data.js?v=20261217223814"></script>
+<script src="assets/deploy-config.js"></script>
+<script src="assets/core.js?v=20261217223814"></script>
+<script src="assets/app.js?v=20261217223814"></script>
+<script>
+/* ---------- 管理员密码锁（仅防误闯，不是安全边界） ---------- */
+(function () {
+  'use strict';
+  var K_PASS = 'cet_admin_pass';
+  var K_SESS = 'cet_admin_ok';
+  var lockView = document.getElementById('lockView');
+  var adminView = document.getElementById('adminView');
+  var input = document.getElementById('lockInput');
+  var err = document.getElementById('lockErr');
+  var btn = document.getElementById('lockBtn');
+  var tip = document.getElementById('lockTip');
+
+  function hasPass() {
+    try { return !!localStorage.getItem(K_PASS); } catch (e) { return false; }
+  }
+  function getPass() {
+    try { return localStorage.getItem(K_PASS) || ''; } catch (e) { return ''; }
+  }
+  function setPass(v) {
+    try { localStorage.setItem(K_PASS, v); return true; } catch (e) { return false; }
+  }
+  function unlocked() {
+    try { return sessionStorage.getItem(K_SESS) === '1'; } catch (e) { return false; }
+  }
+  function unlock() {
+    try { sessionStorage.setItem(K_SESS, '1'); } catch (e) { }
+    lockView.hidden = true;
+    adminView.hidden = false;
+    document.title = '题库管理 · 仅管理员';
+    // 通知 app.js 现在可以初始化了
+    document.dispatchEvent(new CustomEvent('admin:ready'));
+  }
+  function lockNow(clearSession) {
+    if (clearSession) { try { sessionStorage.removeItem(K_SESS); } catch (e) { } }
+    adminView.hidden = true;
+    lockView.hidden = false;
+    input.value = '';
+    input.focus();
+  }
+
+  // 先注册好所有监听，再自动解锁并派发 admin:ready，避免已解锁刷新时发布按钮失效
+  var autoUnlock = unlocked();
+
+  function refreshTip() {
+    tip.textContent = hasPass() ? '输入已设置的管理密码' : '首次使用：输入任意密码即可设置为管理密码';
+    btn.textContent = hasPass() ? '进入' : '设置密码并进入';
+  }
+  refreshTip();
+
+  function submit() {
+    var v = (input.value || '').trim();
+    err.textContent = '';
+    if (!hasPass()) {
+      if (v.length < 4) { err.textContent = '密码至少 4 位'; return; }
+      if (v.toLowerCase() === 'cet4') { err.textContent = '这个密码太简单了，换一个'; return; }
+      if (!setPass(v)) { err.textContent = '无法保存密码，请检查浏览器存储权限'; return; }
+      unlock();
+      return;
+    }
+    if (v !== getPass()) { err.textContent = '密码不对'; input.select(); return; }
+    unlock();
+  }
+
+  btn.addEventListener('click', submit);
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+  input.focus();
+
+  // 顶部「锁定」
+  document.getElementById('btnLock').addEventListener('click', function () {
+    lockNow(true);
+    refreshTip();
+  });
+
+  /* ---------- 「发布 bank.json」 ---------- */
+  document.addEventListener('admin:ready', function () {
+    var btnPub = document.getElementById('btnPublish');
+    var btnMeta = document.getElementById('btnPublishMeta');
+    if (!btnPub) return;
+    var shared = null;   // 站点共享题库 data/bank.json
+
+    function localPapers() {
+      try { var o = JSON.parse(localStorage.getItem('cet_bank_v1') || 'null'); return (o && o.papers) || []; }
+      catch (e) { return []; }
+    }
+    function sharedWins() { return shared && shared.papers.length > localPapers().length; }
+
+    /* 已发布的全量共享题库不能让本机旧导入覆盖：下载只作备份并改名 */
+    function applySharedPublish() {
+      if (!sharedWins()) return;
+      var nq = shared.papers.reduce(function (s, p) { return s + (p.questions || []).length; }, 0);
+      var step = document.getElementById('publishStep');
+      if (step) step.innerHTML = '站点共享题库 <code>data/bank.json</code> 已发布 <b>' + shared.papers.length
+        + ' 套 / ' + nq + ' 题</b>，由 <code>tools/build_bank_all.py</code> 生成，首页与刷题页自动读取，无需导入。'
+        + (localPapers().length
+            ? '下面按钮下载的只是本机浏览器里的 ' + localPapers().length + ' 套旧题库（备份用），'
+            : '本机暂无自定义题库，下面按钮仅用于备份将来导入的自定义题库，')
+        + '<span style="color:var(--red)">不要用它覆盖站点 data/bank.json</span>。';
+      btnPub.textContent = '下载本机题库（备份用）';
+      var info = document.getElementById('publishInfo');
+      if (info && !info.dataset.touched) {
+        info.innerHTML = '<span style="color:var(--red)">当前站点共享题库为 ' + shared.papers.length
+          + ' 套，本机题库仅 ' + localPapers().length + ' 套（只在这台浏览器可见），请勿覆盖站点文件。</span>';
+      }
+    }
+
+    if (window.fetch) {
+      fetch('data/bank.json?v=' + Date.now(), { cache: 'no-cache' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (d && Array.isArray(d.papers) && d.papers.length) { shared = d; applySharedPublish(); }
+        })
+        .catch(function () { /* 无共享文件：保留原导入发布流程 */ });
+    }
+
+    btnPub.addEventListener('click', function () {
+      var raw = null;
+      try { raw = localStorage.getItem('cet_bank_v1'); } catch (e) { }
+      if (!raw) { alert('本地还没有题库，请先导入。'); return; }
+      var o;
+      try { o = JSON.parse(raw); } catch (e) { alert('本地题库数据损坏，无法发布。'); return; }
+      if (!o || !Array.isArray(o.papers) || !o.papers.length) { alert('题库是空的，没有可发布的内容。'); return; }
+      var isBackup = sharedWins();
+      var out = {
+        schemaVersion: 1,
+        updatedAt: new Date().toISOString(),
+        papers: o.papers
+      };
+      var text = JSON.stringify(out);
+      var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      var fname = isBackup ? 'cet4-local-backup.json' : 'bank.json';
+      a.download = fname;
+      a.href = url;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1200);
+      var info = document.getElementById('publishInfo');
+      if (info) {
+        info.dataset.touched = '1';
+        info.innerHTML = '已下载 <b>' + fname + '</b>（' + o.papers.length + ' 套，'
+          + (text.length / 1048576).toFixed(2) + ' MB）。'
+          + (isBackup
+            ? '　<span style="color:var(--red)">这是本机备份，站点共享题库为 ' + shared.papers.length
+              + ' 套，请勿覆盖 data/bank.json。</span>'
+            : '把它放到网站目录的 <code>data/</code> 下覆盖同名文件即可生效。'
+              + '　<span style="color:var(--warn)">注意：文件名固定为 bank.json，不要改名。</span>');
+      }
+    });
+
+    btnMeta.addEventListener('click', function () {
+      var raw = null;
+      try { raw = localStorage.getItem('cet_bank_v1'); } catch (e) { }
+      var info = document.getElementById('publishInfo');
+      if (!raw) { if (info) info.textContent = '本地还没有题库。'; return; }
+      var o = JSON.parse(raw);
+      var list = (o && o.papers) || [];
+      var n4 = list.filter(function (p) { return p.level === 'CET4'; }).length;
+      var n6 = list.filter(function (p) { return p.level === 'CET6'; }).length;
+      var qn = 0;
+      list.forEach(function (p) { qn += (p.questions || []).length; });
+      var sq = 0;
+      if (shared) shared.papers.forEach(function (p) { sq += (p.questions || []).length; });
+      if (info) {
+        info.dataset.touched = '1';
+        info.innerHTML = '当前本地题库：<b>' + list.length + '</b> 套（四级 ' + n4 + ' · 六级 ' + n6 + '），共 <b>'
+          + qn + '</b> 道题，序列化后约 <b>' + (raw.length / 1048576).toFixed(2) + ' MB</b>。'
+          + (shared ? '<br>站点共享题库 <code>data/bank.json</code>：<b>' + shared.papers.length
+              + '</b> 套 / <b>' + sq + '</b> 题（刷题页实际使用）。' : '');
+      }
+    });
+  });
+
+  if (autoUnlock) unlock();
+})();
+</script>
+</body>
+</html>
