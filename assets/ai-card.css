@@ -3,8 +3,8 @@
  * ================================================================== */
 
 .ai-card {
-  background: linear-gradient(150deg, #fbfaff 0%, #f7fbf9 100%);
-  border: 1px solid #e3ddf7;
+  background: linear-gradient(150deg, var(--md-secondary-container) 0%, var(--md-success-container) 100%);
+  border: 1px solid var(--md-secondary-container);
 }
 
 .ai-head {
@@ -17,7 +17,7 @@
 }
 .ai-badge {
   font-size: 10.5px; font-weight: 700; color: var(--violet);
-  background: var(--violet-bg); border: 1px solid #ddd6f5;
+  background: var(--violet-bg); border: 1px solid var(--md-secondary-container);
   border-radius: 999px; padding: 1px 8px; letter-spacing: .3px;
 }
 .ai-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
@@ -25,7 +25,7 @@
 .ai-state {
   flex: none; font-size: 12px; font-weight: 650;
   border-radius: 999px; padding: 4px 12px;
-  background: #EFEFF4; color: var(--muted);
+  background: var(--md-surface-container-high); color: var(--muted);
   border: 1px solid var(--line);
 }
 .ai-state.on {
@@ -37,7 +37,7 @@
   background: var(--pri); display: inline-block;
 }
 .ai-state.ready {
-  background: var(--violet-bg); color: var(--violet); border-color: #ddd6f5;
+  background: var(--violet-bg); color: var(--violet); border-color: var(--md-secondary-container);
 }
 .ai-state.ready::before { background: var(--violet); }
 
@@ -61,14 +61,14 @@
 .ai-foot {
   display: flex; align-items: center; justify-content: space-between;
   gap: 14px; flex-wrap: wrap; margin-top: 15px;
-  padding-top: 14px; border-top: 1px solid #e3ddf7;
+  padding-top: 14px; border-top: 1px solid var(--md-secondary-container);
 }
 .ai-note { font-size: 12px; color: var(--muted); line-height: 1.6; flex: 1; min-width: 200px; }
 .ai-foot .btn.primary {
   background: var(--violet);
   box-shadow: 0 8px 18px -10px rgba(91, 70, 184, .8);
 }
-.ai-foot .btn.primary:hover { background: #4a37a0; }
+.ai-foot .btn.primary:hover { background: var(--md-secondary); }
 
 /* 已启用时的收敛样式 */
 .ai-card.on { background: #fff; border-color: var(--line-2); }
