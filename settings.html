@@ -2,12 +2,13 @@
 <html lang="zh-CN">
 <head>
 <script src="assets/gate.js"></script>
+<script src="assets/icons.js?v=20261218220000"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>设置 · AI 增强</title>
 <meta name="robots" content="noindex,nofollow">
-<link rel="stylesheet" href="assets/styles.css?v=20261217223747">
-<link rel="stylesheet" href="assets/newfeatures.css?v=20261217223747">
+<link rel="stylesheet" href="assets/styles.css?v=20261218220000">
+<link rel="stylesheet" href="assets/newfeatures.css?v=20261218220000">
 <style>
   .set-wrap { max-width: 760px; margin: 0 auto; padding: 0 18px; }
   .set-card {
@@ -44,7 +45,7 @@
   .set-toggle-d { font-size: 12px; color: var(--muted); margin-top: 2px; }
   .switch {
     position: relative; width: 46px; height: 26px; flex: none;
-    border-radius: 999px; background: #c8d3cd; cursor: pointer;
+    border-radius: 999px; background: var(--md-outline-variant); cursor: pointer;
     transition: background .2s; border: 0;
   }
   .switch::after {
@@ -63,8 +64,8 @@
   }
   .set-msg.show { display: block; }
   .set-msg.ok { background: var(--pri-soft-2); border: 1px solid var(--pri-soft); color: var(--pri); }
-  .set-msg.err { background: var(--red-bg); border: 1px solid #e6cfcb; color: var(--red); }
-  .set-msg.info { background: var(--warm-bg); border: 1px solid #f3ddb8; color: var(--warm); }
+  .set-msg.err { background: var(--red-bg); border: 1px solid var(--md-error-container); color: var(--red); }
+  .set-msg.info { background: var(--warm-bg); border: 1px solid var(--md-warning-container); color: var(--warm); }
 
   .sc-ai-hint,
   .wc-ai-hint-d,
@@ -74,10 +75,10 @@
 
   .warn-box {
     padding: 12px 14px; border-radius: 11px; font-size: 12.5px; line-height: 1.7;
-    background: var(--warm-bg); border: 1px solid #f3ddb8; color: var(--warm);
+    background: var(--warm-bg); border: 1px solid var(--md-warning-container); color: var(--warm);
     margin-bottom: 16px;
   }
-  .warn-box b { color: #7a4a0e; }
+  .warn-box b { color: var(--md-warning); }
 
   .stat-line {
     display: flex; gap: 18px; flex-wrap: wrap;
@@ -95,8 +96,8 @@
 
   .set-promo {
     margin-top: 14px; padding: 13px 16px; border-radius: 12px;
-    background: linear-gradient(135deg, #f4f1fd 0%, #F2F8FF 100%);
-    border: 1px solid #ddd6f5;
+    background: linear-gradient(135deg, var(--md-secondary-container) 0%, var(--pri-soft-2) 100%);
+    border: 1px solid var(--md-secondary-container);
   }
   .set-promo.off { display: none; }
   .set-promo-t { font-size: 13px; font-weight: 700; color: var(--violet); margin-bottom: 8px; }
@@ -117,14 +118,15 @@
     font-size: 12.5px; line-height: 1.65;
   }
   .diag-item.ok { background: var(--pri-soft-2); border: 1px solid var(--pri-soft); color: var(--pri); }
-  .diag-item.bad { background: var(--red-bg); border: 1px solid #e6cfcb; color: var(--red); }
+  .diag-item.bad { background: var(--red-bg); border: 1px solid var(--md-error-container); color: var(--red); }
   .diag-ico { flex: none; font-size: 13px; line-height: 1.5; }
   .diag-body { flex: 1; min-width: 0; }
   .diag-name { font-weight: 700; margin-bottom: 2px; }
   .diag-detail { color: var(--ink-2); word-break: break-word; }
-  .diag-item.ok .diag-detail { color: #0a5d4f; }
-  .diag-item.bad .diag-detail { color: #8f2d23; }
+  .diag-item.ok .diag-detail { color: var(--md-success); }
+  .diag-item.bad .diag-detail { color: var(--md-error); }
 </style>
+  <link rel="stylesheet" href="assets/paper-ink.css?v=20261218220000">
 </head>
 <body>
 
@@ -162,7 +164,7 @@
     </div>
 
     <div class="set-promo" id="setPromo">
-      <div class="set-promo-t">💡 开启后能做什么</div>
+      <div class="set-promo-t"><span class="ico-inline" data-icon="bulb"></span>开启后能做什么</div>
       <div class="set-promo-l">
         <div><b>查词</b>　点单词时告诉你它在<strong>这句话里</strong>的具体意思，不只是词典释义</div>
         <div><b>句子</b>　划句分析给出通顺译文、成分拆解、语法点和易错提示</div>
@@ -408,7 +410,7 @@
       });
       var allOk = steps.every(function (s) { return s.ok; });
       if (allOk) {
-        html += '<div class="diag-item ok"><span class="diag-ico">🎉</span><div class="diag-body">'
+        html += '<div class="diag-item ok"><span class="diag-ico" data-icon="check"></span><div class="diag-body">'
           + '<div class="diag-name">全部正常</div><div class="diag-detail">可以点「测试连接」或直接去刷题页使用 AI。</div></div></div>';
       }
       box.innerHTML = html;
