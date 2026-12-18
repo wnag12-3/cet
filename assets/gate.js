@@ -57,32 +57,32 @@
   /* ---------------- 登录界面 ---------------- */
 
   var CSS = [
-    '.gate-mask{position:fixed;inset:0;z-index:99999;background:#0e5a4c;',
+    '.gate-mask{position:fixed;inset:0;z-index:99999;background:linear-gradient(135deg,#0a5bdb 0%,#007aff 100%);',
     'display:flex;align-items:center;justify-content:center;padding:20px;',
-    'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}',
+    'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}',
     '.gate-box{background:#fff;border-radius:18px;padding:28px 26px 24px;width:100%;max-width:340px;',
     'box-shadow:0 24px 60px -20px rgba(0,0,0,.5)}',
-    '.gate-logo{width:46px;height:46px;border-radius:12px;background:#0e5a4c;color:#fff;',
+    '.gate-logo{width:46px;height:46px;border-radius:12px;background:#007AFF;color:#fff;',
     'display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;',
     'letter-spacing:.5px;margin-bottom:16px}',
-    '.gate-h{font-size:19px;font-weight:750;color:#16211d;margin-bottom:6px}',
-    '.gate-p{font-size:12.5px;color:#7c8a86;line-height:1.65;margin-bottom:20px}',
-    '.gate-l{display:block;font-size:12px;font-weight:700;color:#3c4a46;margin-bottom:6px}',
+    '.gate-h{font-size:19px;font-weight:750;color:#1C1C1E;margin-bottom:6px}',
+    '.gate-p{font-size:12.5px;color:#8E8E93;line-height:1.65;margin-bottom:20px}',
+    '.gate-l{display:block;font-size:12px;font-weight:700;color:#3C3C43;margin-bottom:6px}',
     '.gate-i{width:100%;box-sizing:border-box;padding:11px 13px;font-size:15px;',
-    'border:1px solid #dbe3e0;border-radius:11px;outline:none;margin-bottom:14px;',
-    'color:#16211d;background:#fff;font-family:inherit}',
-    '.gate-i:focus{border-color:#0e5a4c;box-shadow:0 0 0 3px rgba(14,90,76,.12)}',
-    '.gate-b{width:100%;padding:12px;font-size:15px;font-weight:700;color:#fff;background:#0e5a4c;',
+    'border:1px solid #E5E5EA;border-radius:11px;outline:none;margin-bottom:14px;',
+    'color:#1C1C1E;background:#fff;font-family:inherit}',
+    '.gate-i:focus{border-color:#007AFF;box-shadow:0 0 0 3px rgba(0,122,255,.14)}',
+    '.gate-b{width:100%;padding:12px;font-size:15px;font-weight:700;color:#fff;background:#007AFF;',
     'border:0;border-radius:11px;cursor:pointer;font-family:inherit;transition:.15s}',
-    '.gate-b:hover{background:#0a4d41}',
+    '.gate-b:hover{background:#0062CC}',
     '.gate-b:active{transform:scale(.985)}',
-    '.gate-err{font-size:12.5px;color:#b3261e;margin-top:12px;min-height:18px;text-align:center}',
-    '.gate-tip{font-size:11.5px;color:#9aa8a4;text-align:center;margin-top:16px;line-height:1.6}',
+    '.gate-err{font-size:12.5px;color:#FF3B30;margin-top:12px;min-height:18px;text-align:center}',
+    '.gate-tip{font-size:11.5px;color:#8E8E93;text-align:center;margin-top:16px;line-height:1.6}',
     '.gate-out{position:fixed;right:14px;bottom:14px;z-index:9998;',
-    'background:rgba(22,33,29,.82);color:#fff;border:0;border-radius:999px;',
+    'background:rgba(28,28,30,.82);color:#fff;border:0;border-radius:999px;',
     'padding:9px 16px;font-size:12.5px;cursor:pointer;font-family:inherit;',
     'box-shadow:0 6px 20px -6px rgba(0,0,0,.4);opacity:.75;transition:.15s}',
-    '.gate-out:hover{opacity:1;background:#b3261e}'
+    '.gate-out:hover{opacity:1;background:#FF3B30}'
   ].join('');
 
   function injectCSS() {
