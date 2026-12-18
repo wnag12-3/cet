@@ -1227,7 +1227,7 @@
       if (h0 && h0.nextSibling) {
         var tip = document.createElement('div');
         tip.className = 'sc-ai-hint';
-        tip.innerHTML = '<span class="sc-ai-hint-ico">💡</span>'
+        tip.innerHTML = '<span class="sc-ai-hint-ico" data-icon="bulb"></span>'
           + '<div><b>开启 AI 精析</b>可获得准确译文、成分拆解和易错点分析。当前为本地规则分析，仅供参考。'
           + '<a href="settings.html">去设置 →</a></div>';
         el.scard.insertBefore(tip, h0.nextSibling);
@@ -2067,7 +2067,7 @@
     h += '<section class="card">';
     h += '<div class="card-head"><h2>从文件恢复</h2><span class="hint">选择之前导出的 .json 备份文件</span></div>';
     h += '<div class="bk-drop" id="restoreDrop">';
-    h += '<div class="bk-drop-ico">📂</div>';
+    h += '<div class="bk-drop-ico" data-icon="folder"></div>';
     h += '<div class="bk-drop-title">点击选择备份文件，或把 .json 拖到这里</div>';
     h += '<div class="bk-drop-sub">只接受本网站导出的备份文件</div>';
     h += '<input type="file" id="restoreFile" accept=".json,application/json" hidden>';
@@ -2097,7 +2097,7 @@
       h += '<button type="button" class="btn ghost" data-act="cancelRestore">取消</button>';
       h += '</div>';
       if (restoreMode === 'replace') {
-        h += '<div class="bk-warn">⚠ 覆盖会先自动导出一份当前数据的备份，但仍请确认后再操作。</div>';
+        h += '<div class="bk-warn"><span class="ico-inline" data-icon="alert"></span>覆盖会先自动导出一份当前数据的备份，但仍请确认后再操作。</div>';
       }
       h += '</div>';
     }
@@ -3809,9 +3809,9 @@
       return h;
     }
     if (ses.mode === 'practice') {
-      h += '<div class="sheet-legend"><span><i style="background:#1f8a66;border-color:#1f8a66"></i>答对</span><span><i style="background:#b23a2e;border-color:#b23a2e"></i>答错</span><span><i style="background:#e2f1ec;border-color:#b7d8cb"></i>已作答</span><span><i></i>未作答</span></div>';
+      h += '<div class="sheet-legend"><span><i style="background:#2E6E4E;border-color:#2E6E4E"></i>答对</span><span><i style="background:#A53B32;border-color:#A53B32"></i>答错</span><span><i style="background:#DDEDE3;border-color:#AFCABA"></i>已作答</span><span><i></i>未作答</span></div>';
     } else {
-      h += '<div class="sheet-legend"><span><i style="background:#e2f1ec;border-color:#b7d8cb"></i>已作答</span><span><i></i>未作答</span><span>点击题号可跳转</span></div>';
+      h += '<div class="sheet-legend"><span><i style="background:#DDEDE3;border-color:#AFCABA"></i>已作答</span><span><i></i>未作答</span><span>点击题号可跳转</span></div>';
     }
     h += '<div class="modal-foot"><span class="sheet-info">已答 ' + answered + ' / ' + qs.length + '</span>';
     h += '<button type="button" class="btn primary" data-act="finish">' + (ses.mode === 'mock' ? '交卷' : '完成练习') + '</button></div>';
@@ -4034,7 +4034,7 @@
     var d = document.createElement('div');
     d.id = 'backupTip';
     d.className = 'backup-tip';
-    d.innerHTML = '<div class="bt-ico">💾</div>'
+    d.innerHTML = '<div class="bt-ico" data-icon="save"></div>'
       + '<div class="bt-body"><b>已经做了 ' + REMIND_EVERY + ' 次练习，备份一下吧</b>'
       + '<span>做题记录、错题、生词只存在这台设备的浏览器里，换设备或清缓存会丢失。</span></div>'
       + '<div class="bt-acts">'
