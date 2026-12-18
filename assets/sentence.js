@@ -250,7 +250,7 @@
     S: { key: 'S', label: '主语', color: '#1c5fa8', desc: '句子谈论的对象，回答「谁 / 什么」' },
     V: { key: 'V', label: '谓语', color: '#b23a2e', desc: '说明主语的动作或状态' },
     O: { key: 'O', label: '宾语', color: '#0e6b5b', desc: '动作的承受者，回答「做什么 / 对谁」' },
-    P: { key: 'P', label: '表语', color: '#5b46b8', desc: '系动词后说明主语身份或性质' },
+    P: { key: 'P', label: '表语', color: '#3f6486', desc: '系动词后说明主语身份或性质' },
     C: { key: 'C', label: '补语', color: '#9a5a12', desc: '补充说明宾语或主语' },
     ATTR: { key: 'ATTR', label: '定语', color: '#6b7a73', desc: '修饰名词，回答「什么样的 / 哪个」' },
     ADV: { key: 'ADV', label: '状语', color: '#8a6d3b', desc: '修饰动作，说明时间 / 地点 / 原因 / 方式' },
