@@ -2,13 +2,15 @@
 <html lang="zh-CN">
 <head>
 <script src="assets/gate.js"></script>
+<script src="assets/icons.js?v=20261218220000"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>四六级刷题 · 练习 / 模考 / 解析</title>
 <meta name="description" content="免费的四六级刷题工具：练习模式即时判分，模拟考试限时计分，解析模式直接看答案与解析，支持听力播放、答题卡与错题收录，数据只存在本地浏览器。">
-<link rel="stylesheet" href="assets/styles.css?v=20261217232045">
-<link rel="stylesheet" href="assets/practice.css?v=20261217232045">
-<link rel="stylesheet" href="assets/newfeatures.css?v=20261217232045">
+<link rel="stylesheet" href="assets/styles.css?v=20261218220000">
+<link rel="stylesheet" href="assets/practice.css?v=20261218220000">
+<link rel="stylesheet" href="assets/newfeatures.css?v=20261218220000">
+  <link rel="stylesheet" href="assets/paper-ink.css?v=20261218220000">
 </head>
 <body class="practice-page">
 
@@ -22,14 +24,16 @@
       </div>
     </div>
     <div class="top-right">
-      <span class="pill">免费 · 本地存储 · 无需登录</span>
-      <a class="btn top-btn top-home" href="#" data-goto="start">← 返回首页</a>
-      <a class="btn top-btn" href="#" data-goto="special">专项练习</a>
-      <a class="btn top-btn" href="#" data-goto="wrong">错题重练</a>
-      <a class="btn top-btn" href="#" data-goto="vocab">生词本</a>
-      <a class="btn top-btn" href="#" data-goto="data">备份恢复</a>
-      <a class="btn top-btn" href="settings.html" id="topSettings">设置</a>
-      <a class="btn top-btn" href="index.html">首页</a>
+      <span class="top-note">免费 · 本地存储 · 无需登录</span>
+      <a class="btn top-btn primary" href="#" data-goto="start">← 返回首页</a>
+      <nav class="top-links">
+        <a href="#" data-goto="special">专项练习</a>
+        <a href="#" data-goto="wrong">错题重练</a>
+        <a href="#" data-goto="vocab">生词本</a>
+        <a href="#" data-goto="data">备份恢复</a>
+        <a href="settings.html" id="topSettings">设置</a>
+        <a href="index.html">首页</a>
+      </nav>
     </div>
   </div>
 </header>
