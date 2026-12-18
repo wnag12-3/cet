@@ -13,6 +13,7 @@
 
   var K_BANK = 'cet_bank_v1', K_REC = 'cet_records_v1', K_SES = 'cet_session_v1', K_ANA = 'cet_analysis_v1';
   var K_VOCAB = 'cet_vocab_v1', K_WRONGQ = 'cet_wrongq_v1';
+  var K_MARK = 'cet_marks_v1';   // 划词标记（不懂/重要）
   var GROUP_CLASS = { '听力': 'g-listen', '阅读': 'g-read', '翻译': 'g-trans', '写作': 'g-write' };
   var MODE_LABEL = { practice: '练习模式', mock: '模拟考试', analysis: '解析模式', wrong: '错题重练' };
   var MODES = { practice: 1, mock: 1, analysis: 1, wrong: 1 };
@@ -762,6 +763,341 @@
    *   1. 在材料里拖选文字 → 浮动工具条出现
    *   2. 点「句子分析」→ 弹出卡片：译文 / 主干 / 逐词成分 / 从句 / 语法点
    * ================================================================== */
+
+  /* ================================================================== *
+   * 划词标记：不懂 / 重要
+   *   - 一键标记，不弹输入框
+   *   - 原文加下划线；同一段可切换或取消
+   *   - 记录所属试卷/题目，供首页列表跳回
+   * ================================================================== */
+  var MARKS = { marks: {} };
+  loadMarks();   // 加载已保存的标记（必须放在 MARKS 声明之后）
+
+  function loadMarks() {
+    try {
+      var raw = localStorage.getItem(K_MARK);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && o.marks && typeof o.marks === 'object') MARKS = o;
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function saveMarks() {
+    try { localStorage.setItem(K_MARK, JSON.stringify(MARKS)); return true; }
+    catch (e) { return false; }
+  }
+
+  function markHash(s) {
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+
+  function normText(s) {
+    return String(s || '').replace(/\s+/g, ' ').trim();
+  }
+
+  /** 当前试卷 id */
+  function curPaperId() {
+    // ses.p 是试卷 id 字符串（不是对象）
+    return (ses && typeof ses.p === 'string' && ses.p) ? ses.p : '';
+  }
+
+  /** 当前题号（1-based） */
+  function curQNum() {
+    return (ses && typeof ses.idx === 'number') ? ses.idx + 1 : 0;
+  }
+
+  /** 标记键：试卷 + 文本 */
+  function markKey(text, paperId) {
+    var pid = paperId || curPaperId() || 'misc';
+    return pid + '|' + markHash(normText(text));
+  }
+
+  function getMark(text, paperId) {
+    return MARKS.marks[markKey(text, paperId)] || null;
+  }
+
+  /** 设置标记。kind: 'no' | 'imp' | ''（空=取消） */
+  function setMark(text, kind, meta) {
+    var t = normText(text);
+    if (!t) return false;
+    var pid = (meta && meta.pid) || curPaperId() || 'misc';
+    var k = markKey(t, pid);
+
+    if (!kind) {
+      delete MARKS.marks[k];
+    } else {
+      MARKS.marks[k] = {
+        t: t.slice(0, 400),
+        k: kind,                       // 'no' | 'imp'
+        at: Date.now(),
+        pid: pid,
+        qid: (meta && meta.qid) || '',
+        qnum: (meta && meta.qnum) || 0,
+        title: (meta && meta.title) || ''
+      };
+    }
+    return saveMarks();
+  }
+
+  /** 划选后：一键切换标记 */
+  function toggleMark(text, kind) {
+    var t = normText(text);
+    if (!t) return;
+    var cur = getMark(t);
+    var _p = (ses && ses.p) ? findPaper(ses.p) : null;
+    var paperTitle = _p ? (_p.title || '') : '';
+    if (cur && cur.k === kind) {
+      // 同一类再点一次 = 取消
+      setMark(t, '', { pid: curPaperId() });
+      toast('已取消标记');
+    } else {
+      setMark(t, kind, { qnum: curQNum(), title: paperTitle });
+      toast(kind === 'no' ? '已标记：不懂' : '已标记：重要');
+    }
+    refreshMarks();
+  }
+
+  /* ---------------- 原文高亮 ---------------- */
+
+  /** 只保留字母数字，用于宽松比较（忽略标点、撇号、空格） */
+  function letterOnly(str) {
+    return String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  /** 给当前材料里已标记的文本加下划线 */
+  function refreshMarks() {
+    var learn = document.querySelector('#passageBox .learnable') || document.querySelector('.tx.learnable');
+    if (window.__MK_DEBUG) {
+      console.log('[MK] refreshMarks 调用，learnable:', !!learn,
+        'MARKS 条数:', Object.keys(MARKS.marks).length,
+        'curPaperId:', curPaperId());
+    }
+    if (!learn) return;
+
+    Array.prototype.forEach.call(learn.querySelectorAll('.mk-no, .mk-imp'), function (n) {
+      n.classList.remove('mk-no', 'mk-imp');
+      n.removeAttribute('title');
+    });
+
+    var pid = curPaperId() || 'misc';
+    var prefix = pid + '|';
+    var mine = Object.keys(MARKS.marks).filter(function (k) { return k.indexOf(prefix) === 0; });
+    if (window.__MK_DEBUG) {
+      console.log('[MK] prefix:', prefix, '匹配条数:', mine.length, '全部 keys:', Object.keys(MARKS.marks));
+    }
+    if (!mine.length) return;
+
+    var words = learn.querySelectorAll('.w, .w-mini');
+    if (!words.length) return;
+
+    // 逐词记录「纯字母」后的累积字符串
+    var spans = [];
+    var bare = '';     // 所有词拼接后的纯字母串
+    Array.prototype.forEach.call(words, function (w) {
+      var t = letterOnly(w.textContent);
+      spans.push({ start: bare.length, end: bare.length + t.length, el: w, raw: (w.textContent || '') });
+      bare += t;
+    });
+    if (!bare) return;
+
+    mine.forEach(function (k) {
+      var mk = MARKS.marks[k];
+      if (!mk || !mk.t) return;
+      var target = letterOnly(mk.t);
+      if (!target || target.length < 2) return;
+
+      var pos = bare.indexOf(target);
+      if (pos < 0) {
+        // 退化：只用前 20 个字母找
+        var head = target.slice(0, Math.min(20, target.length));
+        pos = bare.indexOf(head);
+        if (pos < 0) return;
+        target = head;
+      }
+      var endPos = pos + target.length;
+
+      spans.forEach(function (sp) {
+        if (sp.end > pos && sp.start < endPos && sp.end > sp.start) {
+          sp.el.classList.add(mk.k === 'no' ? 'mk-no' : 'mk-imp');
+          sp.el.setAttribute('title', mk.k === 'no' ? '标记：不懂' : '标记：重要');
+        }
+      });
+    });
+  }
+
+  /* ---------------- 跳转后定位高亮 ---------------- */
+
+  var pendingJumpMark = null;   // { text }
+
+  /** 从首页点「去看原题」带过来的参数 */
+  function consumeJumpParam() {
+    try {
+      var m = location.search.match(/[?&]mk=([^&]+)/);
+      if (!m) return null;
+      var raw = decodeURIComponent(m[1]);
+      var sep = raw.indexOf('::');
+      if (sep < 0) return null;
+      var pid = raw.slice(0, sep);
+      var txt = raw.slice(sep + 2);
+      return { pid: pid, text: txt };
+    } catch (e) { return null; }
+  }
+
+  /** 打开某道题（供跳转用） */
+  function openQuestionByNum(paperId, qnum) {
+    if (!qnum || qnum < 1) return false;
+    try {
+      if (!ses) return false;
+      var _cp = findPaper(ses.p);
+      ses.idx = Math.min(qnum - 1, ((_cp && _cp.questions) || []).length - 1);
+      sessionDirty = true;
+      saveSession();
+      renderExam();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** 跳转后：滚动到标记位置并闪一下 */
+  function flashMark(text) {
+    var learn = document.querySelector('#passageBox .learnable') || document.querySelector('.tx.learnable');
+    if (!learn) return;
+    refreshMarks();
+    var t = normText(text);
+    if (!t) return;
+
+    var el2 = null;
+    var marks = learn.querySelectorAll('.mk-no, .mk-imp');
+    // 选文本最接近的一组（简单起见取第一组）
+    Array.prototype.forEach.call(marks, function (m) {
+      if (el2) return;
+      el2 = m;
+    });
+    if (!el2) return;
+
+    try {
+      el2.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } catch (e) {
+      el2.scrollIntoView();
+    }
+    // 闪烁
+    el2.classList.add('mk-flash');
+    setTimeout(function () {
+      try { el2.classList.remove('mk-flash'); } catch (e) { }
+    }, 2600);
+  }
+
+
+  /* ---------------- 跳转定位 ---------------- */
+
+  /** 从 URL 的 ?mk=paperId::text 定位到标记 */
+  function applyJumpIfAny() {
+    var jump = consumeJumpParam();
+    if (!jump) return;
+
+    var mk = getMark(jump.text, jump.pid);
+    var wantIdx = (mk && mk.qnum) ? mk.qnum - 1 : 0;
+
+    // 若当前不是目标试卷（或没在作答），先打开
+    var same = ses && ses.p === jump.pid && currentPaper();
+    if (!same) {
+      var paper = findPaper(jump.pid);
+      if (paper) {
+        try { startSession(paper, 'practice', wantIdx); } catch (e) { /* 忽略 */ }
+        setTimeout(function () { flashMark(jump.text); }, 1400);
+        return;
+      }
+      toast('没有找到这套试卷');
+      return;
+    }
+
+    // 已在目标试卷：切到对应题号
+    if (ses && ses.idx !== wantIdx) {
+      try { goTo(wantIdx); } catch (e) { /* 忽略 */ }
+      setTimeout(function () { flashMark(jump.text); }, 900);
+    } else {
+      flashMark(jump.text);
+    }
+  }
+
+
+  /* ================================================================== *
+   * 听力增强
+   *   时间数据来自 data/listening-time.json
+   *   结构: { pid: { d: 时长, s: [[名称,qFrom,qTo,start,end]...], q: [[题号,start,ansStart,ansEnd]...] } }
+   * ================================================================== */
+  var TIME = null;             // 全部时间数据（懒加载）
+  var TIME_LOADING = false;
+  var TIME_WAITERS = [];
+
+  function loadTimeData(cb) {
+    if (TIME) { cb(TIME); return; }
+    TIME_WAITERS.push(cb);
+    if (TIME_LOADING) return;
+    TIME_LOADING = true;
+    var url = (window.CET_DEPLOY && window.CET_DEPLOY.PUBLIC_BASE)
+      ? window.CET_DEPLOY.PUBLIC_BASE + '/data/listening-time.json'
+      : 'data/listening-time.json';
+    fetch(url + '?v=' + Date.now())
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        // 本地开发时若远程失败，试本地路径
+        if (!j) return fetch('data/listening-time.json?v=' + Date.now()).then(function (r) { return r.ok ? r.json() : null; });
+        return j;
+      })
+      .then(function (j) {
+        TIME = j || {};
+        TIME_LOADING = false;
+        TIME_WAITERS.forEach(function (f) { try { f(TIME); } catch (e) { } });
+        TIME_WAITERS = [];
+      })
+      .catch(function () {
+        TIME = {};
+        TIME_LOADING = false;
+        TIME_WAITERS.forEach(function (f) { try { f(TIME); } catch (e) { } });
+        TIME_WAITERS = [];
+      });
+  }
+
+  /** 取当前试卷的时间数据，没有返回 null */
+  function getTimeData(paperId) {
+    if (!TIME) return null;
+    var pid = paperId || curPaperId();
+    return TIME[pid] || null;
+  }
+
+  /** 找某题属于哪一段 */
+  function sectionOfQuestion(td, qnum) {
+    if (!td || !td.s) return null;
+    for (var i = 0; i < td.s.length; i++) {
+      var sec = td.s[i];
+      if (qnum >= sec[1] && qnum <= sec[2]) {
+        return { index: i, name: sec[0], from: sec[1], to: sec[2], start: sec[3], end: sec[4] };
+      }
+    }
+    return null;
+  }
+
+  /** 取某题的时间信息 */
+  function questionTime(td, qnum) {
+    if (!td || !td.q) return null;
+    for (var i = 0; i < td.q.length; i++) {
+      if (td.q[i][0] === qnum) {
+        return { q: td.q[i][0], start: td.q[i][1], ansStart: td.q[i][2], ansEnd: td.q[i][3] };
+      }
+    }
+    return null;
+  }
+
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var m = Math.floor(sec / 60);
+    var s2 = sec % 60;
+    return m + ':' + (s2 < 10 ? '0' + s2 : s2);
+  }
+
   var selCtx = null;     // { text, rect, src }
   var SC = null;         // window.CETSentence
   function sentenceEngine() {
@@ -807,6 +1143,14 @@
         h += '<button type="button" class="sb-btn" data-sel="word">'
           + '<span class="sb-ico">?</span>查词</button>';
       }
+      // 标记：一键，不弹框
+      var _cur = getMark(clean);
+      var _noOn = _cur && _cur.k === 'no';
+      var _impOn = _cur && _cur.k === 'imp';
+      h += '<button type="button" class="sb-btn sb-mark' + (_noOn ? ' on-no' : '') + '" data-sel="markNo" title="标记为不懂">'
+        + '<span class="sb-ico">?</span>不懂</button>';
+      h += '<button type="button" class="sb-btn sb-mark' + (_impOn ? ' on-imp' : '') + '" data-sel="markImp" title="标记为重要">'
+        + '<span class="sb-ico">★</span>重要</button>';
       h += '<button type="button" class="sb-btn" data-sel="copy">'
         + '<span class="sb-ico">⧉</span>复制</button>';
       h += '<button type="button" class="sb-btn sb-x" data-sel="close" aria-label="关闭">✕</button>';
@@ -1220,25 +1564,36 @@
    *   两级选择：考试场次（全部 / 某年某月）→ 题型
    *   只读题库，抽题临时组卷，绝不动 cet_bank_v1
    * ================================================================== */
-  var specialSel = { session: 'ALL', typeKey: 'listening' };
+  var specialSel = { level: 'ALL', session: 'ALL', typeKey: 'listening', paperId: 'ALL' };
 
   /** 从题库里统计可用场次（年月），最新在前 */
-  function specialSessions() {
+  function specialSessions(level) {
     var map = {};
     bank.papers.forEach(function (p) {
       if (!p.year || !p.month) return;
+      if (level && level !== 'ALL' && (p.level || 'CET4') !== level) return;
       var k = p.year + '-' + (p.month < 10 ? '0' + p.month : p.month);
-      if (!map[k]) map[k] = { key: k, year: p.year, month: p.month, papers: 0 };
+      if (!map[k]) map[k] = { key: k, year: p.year, month: p.month, papers: 0, cet4: 0, cet6: 0 };
       map[k].papers++;
+      if ((p.level || 'CET4') === 'CET6') map[k].cet6++; else map[k].cet4++;
     });
     return Object.keys(map).map(function (k) { return map[k]; })
       .sort(function (a, b) { return b.key.localeCompare(a.key); });
   }
 
+  /** 各场次当前级别下的试卷数（用于级别 chips 显示） */
+  function levelCounts() {
+    var n4 = 0, n6 = 0;
+    bank.papers.forEach(function (p) {
+      if ((p.level || 'CET4') === 'CET6') n6++; else n4++;
+    });
+    return { CET4: n4, CET6: n6, ALL: n4 + n6 };
+  }
+
   function renderSpecial() {
     if (!el.special) return;
     var papers = bank.papers || [];
-    var sessions = specialSessions();
+    var sessions = specialSessions(specialSel.level);
 
     // 空题库
     if (!papers.length) {
@@ -1256,8 +1611,27 @@
     // 统计各题型在当前场次下有多少题
     var countMap = {};
     SPECIAL_TYPES.forEach(function (st) {
-      countMap[st.key] = collectSpecial(specialSel.session, st.key).length;
+      countMap[st.key] = collectSpecial(specialSel.session, st.key, specialSel.paperId, specialSel.level).length;
     });
+
+    // 当前场次下的试卷列表（第三级：套数）
+    var sessionPapers = papers.filter(function (p) {
+      if (!p || !p.year || !p.month) return false;
+      if (specialSel.level !== 'ALL' && (p.level || 'CET4') !== specialSel.level) return false;
+      if (specialSel.session === 'ALL') return true;
+      var k = p.year + '-' + (p.month < 10 ? '0' + p.month : p.month);
+      return k === specialSel.session;
+    }).sort(function (a, b) {
+      var la = (a.level === 'CET6') ? 1 : 0, lb = (b.level === 'CET6') ? 1 : 0;
+      if (la !== lb) return la - lb;
+      return (a.set || 0) - (b.set || 0);
+    });
+
+    // 选中的套若不在当前场次里，回落 ALL
+    if (specialSel.paperId !== 'ALL' &&
+        !sessionPapers.some(function (p) { return p.id === specialSel.paperId; })) {
+      specialSel.paperId = 'ALL';
+    }
 
     // 默认题型若没题，自动切到有题的
     if (!countMap[specialSel.typeKey]) {
@@ -1274,7 +1648,12 @@
     }
 
     var h = '<section class="stats start-stats">';
-    h += statHTML(papers.length + '<small>套</small>', '题库试卷', sessions.length + ' 个考试场次');
+    var lvLabel = specialSel.level === 'CET4' ? '四级' : (specialSel.level === 'CET6' ? '六级' : '题库');
+    var lvTotalPre = 0;
+    papers.forEach(function (pp) {
+      if (specialSel.level === 'ALL' || (pp.level || 'CET4') === specialSel.level) lvTotalPre++;
+    });
+    h += statHTML(lvTotalPre + '<small>套</small>', lvLabel + '试卷', sessions.length + ' 个考试场次');
     var totalListen = 0, totalRead = 0, totalWrite = 0;
     papers.forEach(function (p) {
       (p.questions || []).forEach(function (q) {
@@ -1288,11 +1667,27 @@
     h += '</section>';
 
     h += '<section class="card">';
-    h += '<div class="card-head"><h2>专项练习</h2><span class="hint">选一个场次 + 一种题型，只练这部分；不影响题库，随你之后怎么导入</span></div>';
+    h += '<div class="card-head"><h2>专项练习</h2><span class="hint">先选级别和场次，再选题型，最后可精确到某一套；不影响题库</span></div>';
+
+    // 第 0 级：四级 / 六级
+    var lc = levelCounts();
+    h += '<div class="filter-row"><span class="filter-label">级别</span><div class="chips" role="tablist" aria-label="选择级别">';
+    [['ALL', '全部', lc.ALL], ['CET4', '四级', lc.CET4], ['CET6', '六级', lc.CET6]].forEach(function (lv) {
+      var on = specialSel.level === lv[0];
+      var dis = lv[2] === 0;
+      h += '<button type="button" class="chip' + (on ? ' on' : '') + (dis ? ' chip-off' : '')
+        + '" data-slevel="' + lv[0] + '"' + (dis ? ' disabled' : '') + '>'
+        + lv[1] + '<em>' + lv[2] + '</em></button>';
+    });
+    h += '</div></div>';
 
     // 第一级：场次
     h += '<div class="filter-row"><span class="filter-label">场次</span><div class="chips" role="tablist" aria-label="按考试场次筛选">';
-    h += '<button type="button" class="chip' + (specialSel.session === 'ALL' ? ' on' : '') + '" data-ssess="ALL">全部场次<em>' + papers.length + '</em></button>';
+    var lvTotal = 0;
+    papers.forEach(function (pp) {
+      if (specialSel.level === 'ALL' || (pp.level || 'CET4') === specialSel.level) lvTotal++;
+    });
+    h += '<button type="button" class="chip' + (specialSel.session === 'ALL' ? ' on' : '') + '" data-ssess="ALL">全部场次<em>' + lvTotal + '</em></button>';
     sessions.forEach(function (s) {
       h += '<button type="button" class="chip' + (specialSel.session === s.key ? ' on' : '') + '" data-ssess="' + s.key + '">'
         + s.year + ' 年 ' + s.month + ' 月<em>' + s.papers + '</em></button>';
@@ -1310,6 +1705,24 @@
         + st.label + '<em>' + n + '</em></button>';
     });
     h += '</div></div>';
+
+    // 第三级：套数（只在选了具体场次时显示）
+    if (specialSel.session !== 'ALL' && sessionPapers.length > 1) {
+      h += '<div class="filter-row"><span class="filter-label">套数</span><div class="chips" role="tablist" aria-label="选择试卷">';
+      h += '<button type="button" class="chip' + (specialSel.paperId === 'ALL' ? ' on' : '')
+        + '" data-spaper="ALL">全部<em>' + sessionPapers.length + '</em></button>';
+      sessionPapers.forEach(function (pp) {
+        // 这一套在该题型下的题数
+        var n = collectSpecial(specialSel.session, specialSel.typeKey, pp.id, specialSel.level).length;
+        var on = specialSel.paperId === pp.id;
+        var dis = n === 0;
+        var lv = (pp.level === 'CET6') ? '六级' : '四级';
+        h += '<button type="button" class="chip' + (on ? ' on' : '') + (dis ? ' chip-off' : '')
+          + '" data-spaper="' + esc(pp.id) + '"' + (dis ? ' disabled' : '') + '>'
+          + lv + ' 第 ' + (pp.set || 1) + ' 套<em>' + n + '</em></button>';
+      });
+      h += '</div></div>';
+    }
 
     // 开始区
     if (curCount > 0) {
@@ -1337,9 +1750,26 @@
   /* ---------------- 专项练习事件 ---------------- */
   if (el.special) {
     el.special.addEventListener('click', function (e) {
+      var sl = e.target.closest ? e.target.closest('[data-slevel]') : null;
+      if (sl) {
+        if (sl.disabled) return;
+        specialSel.level = sl.getAttribute('data-slevel');
+        specialSel.session = 'ALL';    // 换级别后场次重置
+        specialSel.paperId = 'ALL';
+        renderSpecial();
+        return;
+      }
       var ss = e.target.closest ? e.target.closest('[data-ssess]') : null;
       if (ss) {
         specialSel.session = ss.getAttribute('data-ssess');
+        specialSel.paperId = 'ALL';   // 换场次时套数重置
+        renderSpecial();
+        return;
+      }
+      var sp2 = e.target.closest ? e.target.closest('[data-spaper]') : null;
+      if (sp2) {
+        if (sp2.disabled) return;
+        specialSel.paperId = sp2.getAttribute('data-spaper');
         renderSpecial();
         return;
       }
@@ -1352,7 +1782,7 @@
       }
       var act = e.target.closest ? e.target.closest('[data-act="startSpecial"]') : null;
       if (act) {
-        var items = collectSpecial(specialSel.session, specialSel.typeKey);
+        var items = collectSpecial(specialSel.session, specialSel.typeKey, specialSel.paperId, specialSel.level);
         if (!items.length) { toast('这个组合下没有题目'); return; }
         var td = specialTypeOf(specialSel.typeKey);
         var sLabel = '全部场次';
@@ -2286,16 +2716,20 @@
   }
 
   /** 收集某个场次（或全部）下指定题型的题目，连同所需材料 */
-  function collectSpecial(sessionKey, typeKey) {
+  function collectSpecial(sessionKey, typeKey, paperId, level) {
     var st = specialTypeOf(typeKey);
     if (!st) return [];
     var out = [];
     bank.papers.forEach(function (p) {
       if (!p || !Array.isArray(p.questions)) return;
+      // 级别过滤
+      if (level && level !== 'ALL' && (p.level || 'CET4') !== level) return;
       if (sessionKey !== 'ALL') {
         var k = p.year + '-' + (p.month < 10 ? '0' + p.month : p.month);
         if (k !== sessionKey) return;
       }
+      // 第三级：限定某一套
+      if (paperId && paperId !== 'ALL' && p.id !== paperId) return;
       p.questions.forEach(function (q) {
         if (st.types.indexOf(q.type) < 0) return;
         out.push({
@@ -2460,6 +2894,22 @@
    * 作答界面渲染
    * ================================================================== */
   function renderExam() {
+    // 渲染完成后刷新标记：材料是异步拼的，多试几次直到出现词元素
+    // 刷新右侧面板（只在已打开时更新内容）
+    setTimeout(function () {
+      try { bindSidePanel(); if (sideState.open) renderSidePanel(); } catch (e) { }
+    }, 100);
+    (function markTick(n) {
+      setTimeout(function () {
+        try {
+          var hasWords = document.querySelectorAll('#passageBox .learnable .w').length > 0;
+          if (hasWords) { refreshMarks(); return; }
+          if (n < 8) markTick(n + 1);
+          else refreshMarks();
+        } catch (e) { }
+      }, n === 0 ? 60 : 220);
+    })(0);
+
     var paper = currentPaper();
     if (!paper) return;
     renderBar(paper);
@@ -2483,6 +2933,7 @@
     h += '<div class="ex-right">';
     if (ses.mode === 'mock') h += '<span class="ex-timer' + (left <= 300 ? ' low' : '') + '" id="timer">' + X.fmtTime(left) + '</span>';
     h += '<span class="ex-count">' + (ses.idx + 1) + ' / ' + n + '</span>';
+    h += '<button type="button" class="btn ghost sm" data-act="side">本篇解析</button>';
     h += '<button type="button" class="btn ghost sm" data-act="sheet">' + (analysis ? '题目导航' : '答题卡') + '</button>';
     h += '</div></div>';
     h += '<div class="ex-prog" aria-hidden="true"><i style="width:' + pct + '%"></i></div>';
@@ -2613,8 +3064,10 @@
           + '<div class="ap-mid"><input type="range" class="ap-seek" min="0" max="1000" value="0" step="1" aria-label="播放进度">'
           + '<div class="ap-times"><span data-role="cur">00:00</span><span class="ap-sep">/</span><span data-role="dur">00:00</span></div></div>'
           + '<button type="button" class="ap-btn txt" data-role="rate" aria-label="播放速度">' + rateLabel(ui.rate) + '</button>'
+          + '<button type="button" class="ap-btn txt" data-role="segloop" aria-label="段落循环" aria-pressed="false" title="只循环当前段">段循环</button>'
           + '<button type="button" class="ap-btn txt" data-role="loop" aria-label="单曲循环" aria-pressed="false">循环</button>'
-          + '</div>';
+          + '</div>'
+          + '<div class="ap-segs" id="apSegs" hidden></div>';
       } else {
         var hasTx = !!pg.transcript;
         var missTip = ses.mode === 'analysis'
@@ -2625,10 +3078,14 @@
       // 原文：练习模式按需展开；解析模式默认展开；模考交卷后在逐题回顾里看
       if (pg.transcript && ses.mode === 'analysis') {
         var tOpen = !!ui.transcriptOpen;
-        h += '<div class="transcript-bar"><button type="button" class="btn ghost sm" data-act="transcript" aria-pressed="' + (tOpen ? 'true' : 'false') + '">' + (tOpen ? '隐藏原文' : '显示原文') + '</button><span class="t-hint">解析模式已展开听力原文，可对照音频查看；点任意单词可加入生词本</span></div>';
+        h += '<div class="transcript-bar"><button type="button" class="btn ghost sm" data-act="transcript" aria-pressed="' + (tOpen ? 'true' : 'false') + '">' + (tOpen ? '隐藏原文' : '显示原文') + '</button>'
+          + '<button type="button" class="btn ghost sm" data-act="mask" aria-pressed="false" title="把原文遮住，点句子才显示">蒙版</button>'
+          + '<span class="t-hint">解析模式已展开听力原文，可对照音频查看；点任意单词可加入生词本</span></div>';
         h += '<div class="transcript" id="transcript"' + (tOpen ? '' : ' hidden') + '><div class="tx learnable" data-src="' + esc(pg.title || '听力原文') + '">' + wordHTML(pg.transcript) + '</div></div>';
       } else if (pg.transcript && ses.mode === 'practice') {
-        h += '<div class="transcript-bar"><button type="button" class="btn ghost sm" data-act="transcript" aria-pressed="false">显示原文</button><span class="t-hint">练习时允许对照原文，建议先听一遍；点单词可加入生词本</span></div>';
+        h += '<div class="transcript-bar"><button type="button" class="btn ghost sm" data-act="transcript" aria-pressed="false">显示原文</button>'
+          + '<button type="button" class="btn ghost sm" data-act="mask" aria-pressed="false" title="把原文遮住，点句子才显示">蒙版</button>'
+          + '<span class="t-hint">练习时允许对照原文，建议先听一遍；点单词可加入生词本</span></div>';
         h += '<div class="transcript" id="transcript" hidden><div class="tx learnable" data-src="' + esc(pg.title || '听力原文') + '">' + wordHTML(pg.transcript) + '</div></div>';
       } else if (pg.transcript && ses.mode === 'mock') {
         h += '<div class="transcript-bar"><span class="t-hint">听力原文在交卷后的逐题回顾中查看</span></div>';
@@ -2754,7 +3211,437 @@
       toast(audio.loop ? '已开启单曲循环' : '已关闭单曲循环');
     });
 
+    // ===== 听力增强 =====
+    bindListenEnhance(ap, audio, root, q, pg);
+
     load(0);
+  }
+
+
+  /* ================================================================== *
+   * 听力增强：分段播放 / 段循环 / 逐题回听
+   * ================================================================== */
+  function bindListenEnhance(ap, audio, root, q, pg) {
+    var segBox = ap.parentNode.querySelector('#apSegs') || document.getElementById('apSegs');
+    var segLoopBtn = ap.querySelector('[data-role="segloop"]');
+    var paperId = curPaperId();
+    var qnum = (q && q.number) ? q.number : 0;
+
+    // 段循环状态
+    var seg = { active: false, start: 0, end: 0, name: '' };
+
+    loadTimeData(function () {
+      var td = getTimeData(paperId);
+      if (!td || !td.s) return;
+
+      // 渲染分段按钮
+      if (segBox) {
+        var h = '';
+        td.s.forEach(function (sec, i) {
+          var nm = sec[0].replace(/^Section\s+/, '');
+          h += '<button type="button" class="seg-chip" data-seg="' + i + '"'
+            + ' title="' + esc(sec[0]) + '（第 ' + sec[1] + '-' + sec[2] + ' 题，' + fmtTime(sec[3]) + ' 起）">'
+            + '<b>P' + (i + 1) + '</b><span>' + esc(nm) + '</span></button>';
+        });
+        segBox.innerHTML = h;
+        segBox.hidden = false;
+
+        // 点分段 → 跳到该段起点
+        segBox.addEventListener('click', function (e) {
+          var b = e.target.closest ? e.target.closest('[data-seg]') : null;
+          if (!b) return;
+          var idx = Number(b.getAttribute('data-seg'));
+          var sec = td.s[idx];
+          if (!sec) return;
+          audio.currentTime = sec[3];
+          // 记住当前段（供段循环用）
+          seg.start = sec[3];
+          seg.end = sec[4];
+          seg.name = sec[0];
+          highlightSeg(segBox, idx);
+          if (audio.paused) {
+            var pr = audio.play();
+            if (pr && pr.catch) pr.catch(function () { });
+          }
+          toast('跳到 ' + sec[0] + '（' + fmtTime(sec[3]) + '）');
+        });
+
+        // 高亮当前题所在段
+        var curSec = sectionOfQuestion(td, qnum);
+        if (curSec) {
+          seg.start = curSec.start;
+          seg.end = curSec.end;
+          seg.name = curSec.name;
+          highlightSeg(segBox, curSec.index);
+        }
+      }
+    });
+
+    function highlightSeg(box, idx) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-seg]'), function (b) {
+        b.classList.toggle('on', Number(b.getAttribute('data-seg')) === idx);
+      });
+    }
+
+    // 段循环开关
+    if (segLoopBtn) {
+      segLoopBtn.addEventListener('click', function () {
+        seg.active = !seg.active;
+        segLoopBtn.classList.toggle('on', seg.active);
+        segLoopBtn.setAttribute('aria-pressed', String(seg.active));
+        if (seg.active) {
+          // 若当前播放位置不在段内，先跳回段首
+          if (audio.currentTime < seg.start || audio.currentTime > seg.end) {
+            audio.currentTime = seg.start;
+          }
+          toast('段循环：' + (seg.name || '当前段') + '（' + fmtTime(seg.start) + ' - ' + fmtTime(seg.end) + '）');
+        } else {
+          toast('已关闭段循环');
+        }
+      });
+    }
+
+    // 段循环执行
+    audio.addEventListener('timeupdate', function () {
+      if (!seg.active) return;
+      if (audio.currentTime >= seg.end - 0.15) {
+        audio.currentTime = seg.start;
+      }
+    });
+
+    // ---- 逐题回听 ----
+    // 在题目旁插入回听按钮
+    function addReplayButtons() {
+      loadTimeData(function () {
+        var td = getTimeData(curPaperId());
+        if (!td || !td.q) return;
+        var head = document.querySelector('#qBox .q-head');
+        if (!head || head.querySelector('.rp-wrap')) return;
+
+        // 题号取自 .q-no
+        var noEl = head.querySelector('.q-no');
+        var num = noEl ? parseInt(String(noEl.textContent).replace(/[^0-9]/g, ''), 10) : 0;
+        if (!num) num = qnum;
+        var qt = questionTime(td, num);
+        if (!qt) return;
+
+        var wrap = document.createElement('div');
+        wrap.className = 'rp-wrap';
+        wrap.innerHTML = '<button type="button" class="rp-btn" data-rp="toggle">▶ 回听</button>'
+          + '<div class="rp-menu" hidden>'
+          + '<button type="button" data-rp-go="stem">题干 <em>' + fmtTime(qt.start) + '</em></button>'
+          + '<button type="button" data-rp-go="range">答案范围 <em>' + fmtTime(qt.ansStart) + ' - ' + fmtTime(qt.ansEnd) + '</em></button>'
+          + '<button type="button" data-rp-go="answer">答案句 <em>' + fmtTime(qt.ansStart) + '</em></button>'
+          + '</div>';
+        head.appendChild(wrap);
+        {
+
+          wrap.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var tg = e.target.closest('[data-rp]');
+            if (tg) {
+              var m = wrap.querySelector('.rp-menu');
+              m.hidden = !m.hidden;
+              return;
+            }
+            var go = e.target.closest('[data-rp-go]');
+            if (!go) return;
+            var kind = go.getAttribute('data-rp-go');
+            var st2 = qt.start, en2 = qt.start;
+            if (kind === 'range') { st2 = qt.ansStart; en2 = qt.ansEnd; }
+            else if (kind === 'answer') { st2 = qt.ansStart; en2 = qt.ansEnd; }
+
+            audio.currentTime = st2;
+            seg.start = st2; seg.end = en2;
+            if (!audio.paused) { /* 继续播 */ }
+            else {
+              var pr2 = audio.play();
+              if (pr2 && pr2.catch) pr2.catch(function () { });
+            }
+            wrap.querySelector('.rp-menu').hidden = true;
+            toast('回听第 ' + num + ' 题：' + fmtTime(st2) + (kind !== 'stem' ? ' - ' + fmtTime(en2) : ''));
+          });
+        }
+      });
+    }
+    setTimeout(addReplayButtons, 120);
+  }
+
+  /* ---------------- 句子蒙版 ---------------- */
+
+  /** 把原文按句拆开，每句可单独显示/遮挡 */
+  function applyMask(on) {
+    var box = document.getElementById('transcript');
+    if (!box) return;
+    var tx = box.querySelector('.tx.learnable');
+    if (!tx) return;
+
+    if (!on) {
+      // 关闭：移除所有蒙版标记
+      Array.prototype.forEach.call(tx.querySelectorAll('.mask-sent'), function (el) {
+        el.classList.remove('mask-sent');
+        el.classList.remove('revealed');
+      });
+      tx.classList.remove('masked');
+      return;
+    }
+
+    tx.classList.add('masked');
+    // 按句子切分：遍历文本节点，遇到 . ! ? 换行处断开
+    var words = tx.querySelectorAll('.w, .w-mini');
+    if (!words.length) return;
+
+    var sentIdx = 0;
+    var inSent = false;
+    Array.prototype.forEach.call(words, function (w, i) {
+      var t = (w.textContent || '').trim();
+      if (!inSent) { sentIdx++; inSent = true; }
+      w.setAttribute('data-sent', String(sentIdx));
+      w.classList.add('mask-sent');
+      // 句子结束符
+      if (/[.!?：:]$/.test(t) || /^【/.test(t)) {
+        inSent = false;
+      }
+    });
+
+    // 点句子 → 显示这一句
+    if (!tx.__maskBound) {
+      tx.__maskBound = true;
+      tx.addEventListener('click', function (e) {
+        if (!tx.classList.contains('masked')) return;
+        var w = e.target.closest ? e.target.closest('.mask-sent') : null;
+        if (!w) return;
+        var sid = w.getAttribute('data-sent');
+        if (!sid) return;
+        // 整句显示
+        Array.prototype.forEach.call(tx.querySelectorAll('[data-sent="' + sid + '"]'), function (x) {
+          x.classList.add('revealed');
+        });
+      });
+    }
+  }
+
+  /** 全部蒙回去 */
+  function maskAll(on) {
+    var btn = document.querySelector('[data-act="mask"]');
+    applyMask(on);
+    if (btn) {
+      btn.setAttribute('aria-pressed', String(on));
+      btn.textContent = on ? '取消蒙版' : '蒙版';
+    }
+    toast(on ? '已全部蒙住，点句子逐句显示' : '蒙版已关闭');
+  }
+
+
+  /* ================================================================== *
+   * 学习记录面板（右侧）
+   *   tab: 本篇记录 / 逐题解析 / 解题思路 / 语法专题
+   * ================================================================== */
+  var sideState = { tab: 'rec', open: false };
+
+  var K_FAV = 'cet_fav_v1';     // 收藏
+  var fav = { items: [] };
+
+  function loadFav() {
+    try {
+      var raw = localStorage.getItem(K_FAV);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && Array.isArray(o.items)) fav = o;
+      }
+    } catch (e) { }
+  }
+  loadFav();
+
+  function saveFav() {
+    try { localStorage.setItem(K_FAV, JSON.stringify(fav)); return true; }
+    catch (e) { return false; }
+  }
+
+  function isFaved(qid) {
+    return fav.items.some(function (x) { return x.qid === qid && x.pid === curPaperId(); });
+  }
+
+  function toggleFav(q) {
+    if (!q) return;
+    var pid = curPaperId();
+    var i = -1;
+    fav.items.forEach(function (x, k) { if (x.qid === q.id && x.pid === pid) i = k; });
+    if (i >= 0) {
+      fav.items.splice(i, 1);
+      saveFav();
+      toast('已取消收藏');
+    } else {
+      var p = currentPaper();
+      fav.items.push({
+        qid: q.id, pid: pid, qnum: q.number || (ses.idx + 1),
+        title: p ? p.title : '', stem: (q.stem || '').slice(0, 200), at: Date.now()
+      });
+      saveFav();
+      toast('已收藏');
+    }
+    renderSidePanel();
+  }
+
+  /** 当前试卷在本地的记录 */
+  function paperStat(pid) {
+    var hist = (rec.history || []).filter(function (h) { return h.p === pid; });
+    var wrongN = Object.keys(rec.wrong || {}).filter(function (k) {
+      return rec.wrong[k] && rec.wrong[k].p === pid;
+    }).length;
+    var noteN = Object.keys(MARKS.marks || {}).filter(function (k) {
+      return k.indexOf(pid + '|') === 0;
+    }).length;
+    var favN = fav.items.filter(function (x) { return x.pid === pid; }).length;
+    return { history: hist, wrongN: wrongN, noteN: noteN, favN: favN };
+  }
+
+  function renderSidePanel() {
+    var box = document.getElementById('sidePanel');
+    if (!box) return;
+    if (!ses || !currentPaper()) { box.hidden = true; return; }
+
+    var paper = currentPaper();
+    var q = paper.questions[ses.idx];
+    var st = paperStat(paper.id);
+    var last = st.history.length ? st.history[st.history.length - 1] : null;
+
+    var h = '<div class="sp-head">';
+    h += '<div class="sp-tabs">';
+    [['rec', '本篇记录'], ['q', '逐题解析'], ['logic', '解题思路'], ['gram', '语法专题']].forEach(function (t) {
+      h += '<button type="button" class="sp-tab' + (sideState.tab === t[0] ? ' on' : '') + '" data-sp="' + t[0] + '">' + t[1] + '</button>';
+    });
+    h += '</div>';
+    h += '<button type="button" class="sp-x" data-sp="close" aria-label="收起">✕</button>';
+    h += '</div>';
+
+    h += '<div class="sp-body">';
+
+    if (sideState.tab === 'rec') {
+      h += '<div class="sp-sec"><div class="sp-sec-t">答题记录</div>';
+      if (last) {
+        h += '<div class="sp-row"><span>上次练习</span><b>' + (last.correct != null ? last.correct + '/' + last.total + ' 正确' : '已完成') + '</b></div>';
+        h += '<div class="sp-row"><span>时间</span><b>' + fmtDate(last.at) + '</b></div>';
+      } else {
+        h += '<div class="sp-hint">这套还没交过卷。每交一次卷，这一遍的成绩都会记在这里。</div>';
+      }
+      h += '</div>';
+
+      h += '<div class="sp-sec"><div class="sp-sec-t">学习记录</div>';
+      h += '<button type="button" class="sp-link" data-sp-act="fav">收藏 <em>' + st.favN + '</em></button>';
+      h += '<button type="button" class="sp-link" data-sp-act="wrong">错题 <em>' + st.wrongN + '</em></button>';
+      h += '<button type="button" class="sp-link" data-sp-act="note">笔记 <em>' + st.noteN + '</em></button>';
+      h += '<button type="button" class="sp-link" data-sp-act="trace">足迹 <em>当前</em></button>';
+      h += '</div>';
+    } else if (sideState.tab === 'q') {
+      // 逐题解析：列出全部听力题，点跳转
+      var lq = paper.questions.filter(function (x) { return X.isListening(x); });
+      if (!lq.length) {
+        h += '<div class="sp-hint">这篇材料没有听力题。</div>';
+      } else {
+        h += '<div class="sp-list">';
+        lq.forEach(function (x, i) {
+          var answered = ses.answers[x.id] && ses.answers[x.id].picked;
+          var correct = answered && answered === x.answer;
+          var cls = answered ? (correct ? 'ok' : 'bad') : '';
+          h += '<button type="button" class="sp-qitem ' + cls + '" data-sp-go="' + (paper.questions.indexOf(x)) + '">'
+            + '<b>' + (x.number || (i + 1)) + '</b>'
+            + '<span>' + esc((x.stem || '').slice(0, 40)) + '</span>'
+            + '<em>' + (answered ? (correct ? '✓' : '✗') : '—') + '</em>'
+            + '</button>';
+        });
+        h += '</div>';
+      }
+    } else if (sideState.tab === 'logic') {
+      var ql = paper.questions[ses.idx];
+      var ex = ql ? (ql.explanation || '') : '';
+      if (ex) {
+        h += '<div class="sp-content">' + esc(ex).replace(/\n/g, '<br>') + '</div>';
+      } else {
+        h += '<div class="sp-hint">这道题题库没有提供解析。可以试试划词「解析这句」。</div>';
+      }
+    } else if (sideState.tab === 'gram') {
+      // 语法专题：从当前材料原文里挑出典型句式
+      var pg = currentPaper().passages && currentPaper().passages[q ? q.passageId : ''];
+      var tx = pg ? (pg.transcript || pg.text || '') : '';
+      var pts = [];
+      if (/\bwhich\b|\bthat\b/.test(tx)) pts.push(['定语从句', '材料里出现了 which / that 引导的定语从句，注意先行词和从句的关系。']);
+      if (/\bnot only\b|\bbut also\b/i.test(tx)) pts.push(['并列结构', 'not only ... but also ... 前后成分要对齐。']);
+      if (/\bhaving\b|\bbeing\b/.test(tx)) pts.push(['分词结构', '现在分词短语常作状语或后置定语。']);
+      if (/\bto\b\s+\w+\s+\w+/.test(tx)) pts.push(['不定式', 'to do 可能表示目的、结果或修饰名词。']);
+      if (!pts.length) pts.push(['暂无标记', '这篇材料没有识别到典型语法点。']);
+      pts.forEach(function (pt) {
+        h += '<div class="sp-sec"><div class="sp-sec-t">' + pt[0] + '</div><div class="sp-hint">' + pt[1] + '</div></div>';
+      });
+    }
+
+    h += '</div>';
+    box.innerHTML = h;
+    if (sideState.open) box.hidden = false;
+  }
+
+  function fmtDate(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+
+  /** 面板事件 */
+  function bindSidePanel() {
+    var box = document.getElementById('sidePanel');
+    if (!box || box.__bound) return;
+    box.__bound = true;
+    box.addEventListener('click', function (e) {
+      var t = e.target.closest ? e.target.closest('[data-sp]') : null;
+      if (t) {
+        var k = t.getAttribute('data-sp');
+        if (k === 'close') { box.hidden = true; sideState.open = false; return; }
+        sideState.tab = k;
+        renderSidePanel();
+        return;
+      }
+      var go = e.target.closest ? e.target.closest('[data-sp-go]') : null;
+      if (go) {
+        var idx = Number(go.getAttribute('data-sp-go'));
+        if (idx >= 0) {
+          goTo(idx);
+          setTimeout(function () {
+            try { renderSidePanel(); } catch (e) { }
+          }, 260);
+        }
+        return;
+      }
+      var act = e.target.closest ? e.target.closest('[data-sp-act]') : null;
+      if (act) {
+        var a = act.getAttribute('data-sp-act');
+        if (a === 'fav') {
+          var paper = currentPaper();
+          if (paper) toggleFav(paper.questions[ses.idx]);
+        } else if (a === 'wrong') {
+          showView('wrong');
+        } else if (a === 'note') {
+          var anchor = document.querySelector('#markCard');
+          if (anchor) anchor.scrollIntoView({ block: 'center' });
+          else toast('标记列表在首页');
+        } else if (a === 'trace') {
+          toast('你在这一篇的浏览足迹会随刷题记录保留');
+        }
+      }
+    });
+  }
+
+  /** 打开面板（顶栏按钮调用） */
+  function toggleSidePanel() {
+    var box = document.getElementById('sidePanel');
+    if (!box) return;
+    if (sideState.open) {
+      sideState.open = false;
+      box.hidden = true;
+    } else {
+      sideState.open = true;
+      renderSidePanel();
+      box.hidden = false;
+    }
   }
 
   /* ------------------------------ 题目区 ------------------------------ */
@@ -3525,6 +4412,12 @@
     else if (act === 'finish') askFinish();
     else if (act === 'fold') toggleFold();
     else if (act === 'transcript') toggleTranscript();
+    else if (act === 'side') toggleSidePanel();
+    else if (act === 'mask') {
+      var mb = document.querySelector('[data-act="mask"]');
+      var nowOn = mb && mb.getAttribute('aria-pressed') === 'true';
+      maskAll(!nowOn);
+    }
     else if (act === 'backStart') exitAnalysis();
   });
 
@@ -3581,6 +4474,9 @@
 
   /* ------------------------------ 启动 ------------------------------ */
   function boot() {
+    // 带 mk 参数进来 → 定位到标记
+    setTimeout(function () { try { applyJumpIfAny(); } catch (e) { } }, 900);
+
     var params = new URLSearchParams(location.search);
     var pId = params.get('paper'), mode = params.get('mode'), fresh = params.get('fresh') === '1';
     ses = loadSession();
@@ -4253,6 +5149,12 @@
           // 找不到锚点时用工具条位置兜底
           toast('请在原文里直接点那个单词查看释义');
         }
+      } else if (act === 'markNo' || act === 'markImp') {
+        // 一键标记，不弹框
+        var kind = (act === 'markNo') ? 'no' : 'imp';
+        toggleMark(payload.text, kind);
+        hideSelBar();
+        try { window.getSelection().removeAllRanges(); } catch (err) { }
       } else if (act === 'aiword') {
         // 用户主动选择用 AI 解释这个单词
         var ma = payload.text.match(/^[A-Za-z][A-Za-z'\u2019\-]*$/) || payload.text.match(/[A-Za-z][A-Za-z'\u2019\-]*/);
