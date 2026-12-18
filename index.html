@@ -173,6 +173,21 @@
   <section class="card" id="reviewCard">
     <div id="reviewMount"></div>
   </section>
+  <!-- 我的标记 -->
+  <section class="card" id="markCard">
+    <div class="mk-card-head">
+      <div>
+        <h2 style="font-size:16px;font-weight:700;margin-bottom:3px">我的标记</h2>
+        <div class="hint">刷题时划词标过的「不懂」和「重要」</div>
+      </div>
+      <div class="mk-tabs" id="mkTabs">
+        <button type="button" class="mk-tab on" data-mk="no">不懂<span class="n" id="mkN_no">0</span></button>
+        <button type="button" class="mk-tab" data-mk="imp">重要<span class="n" id="mkN_imp">0</span></button>
+      </div>
+    </div>
+    <div id="mkList" class="mk-list"></div>
+  </section>
+
 
   <!-- AI 增强说明 -->
   <section class="card ai-card" id="aiCard">
@@ -459,6 +474,126 @@
   });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') sync();
+  });
+})();
+</script>
+
+<script>
+/* ---------- 首页：我的标记 ---------- */
+(function () {
+  'use strict';
+  var K_MARK = 'cet_marks_v1';
+  var list = document.getElementById('mkList');
+  if (!list) return;
+
+  var marks = { marks: {} };
+  try {
+    var raw = localStorage.getItem(K_MARK);
+    if (raw) {
+      var o = JSON.parse(raw);
+      if (o && o.marks && typeof o.marks === 'object') marks = o;
+    }
+  } catch (e) { }
+
+  var cur = 'no';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function all() {
+    return Object.keys(marks.marks).map(function (k) {
+      var v = marks.marks[k];
+      return { key: k, t: v.t, k: v.k, at: v.at || 0, pid: v.pid || '', qnum: v.qnum || 0, title: v.title || '' };
+    }).sort(function (a, b) { return b.at - a.at; });
+  }
+
+  function fmtDate(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    var now = new Date();
+    var diff = (now - d) / 86400000;
+    if (diff < 1) return '今天';
+    if (diff < 2) return '昨天';
+    if (diff < 30) return Math.floor(diff) + ' 天前';
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+
+  function jumpUrl(it) {
+    var q = encodeURIComponent(it.pid + '::' + it.t);
+    return 'practice.html?mk=' + q;
+  }
+
+  function render() {
+    var items = all();
+    var nNo = items.filter(function (x) { return x.k === 'no'; }).length;
+    var nImp = items.filter(function (x) { return x.k === 'imp'; }).length;
+
+    var e1 = document.getElementById('mkN_no');
+    var e2 = document.getElementById('mkN_imp');
+    if (e1) e1.textContent = nNo;
+    if (e2) e2.textContent = nImp;
+
+    var show = items.filter(function (x) { return x.k === cur; });
+
+    if (!show.length) {
+      list.innerHTML = '<div class="mk-empty">'
+        + (items.length
+          ? '这一类还没有标记。<br>切到另一个标签看看。'
+          : '还没有标记。<br>在<b>刷题页</b>划选文字，点工具条上的「<b>不懂</b>」或「<b>重要</b>」就会出现在这里。')
+        + '</div>';
+      return;
+    }
+
+    var h = '';
+    show.forEach(function (it, i) {
+      if (i >= 60) return;   // 只显示最近 60 条，避免卡
+      h += '<div class="mk-item ' + it.k + '">'
+        + '<div class="mk-quote">' + esc(it.t) + '</div>'
+        + '<div class="mk-meta">'
+        + '<span class="mk-tag ' + it.k + '">' + (it.k === 'no' ? '不懂' : '重要') + '</span>'
+        + (it.title ? '<span>' + esc(it.title) + (it.qnum ? ' · 第 ' + it.qnum + ' 题' : '') + '</span>' : '<span>未记录来源</span>')
+        + '<span>' + fmtDate(it.at) + '</span>'
+        + '<a class="mk-go" href="' + jumpUrl(it) + '">去看原题 →</a>'
+        + '</div>'
+        + '</div>';
+    });
+    if (show.length > 60) {
+      h += '<div class="mk-empty">仅显示最近 60 条，共 ' + show.length + ' 条</div>';
+    }
+    list.innerHTML = h;
+  }
+
+  /* 切换 tab */
+  var tabs = document.getElementById('mkTabs');
+  if (tabs) {
+    tabs.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-mk]') : null;
+      if (!b) return;
+      cur = b.getAttribute('data-mk');
+      Array.prototype.forEach.call(tabs.querySelectorAll('.mk-tab'), function (x) {
+        x.classList.toggle('on', x === b);
+      });
+      render();
+    });
+  }
+
+  render();
+
+  // 从刷题页返回时刷新
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) {
+      try {
+        var r2 = localStorage.getItem(K_MARK);
+        if (r2) {
+          var o2 = JSON.parse(r2);
+          if (o2 && o2.marks) marks = o2;
+        }
+      } catch (e) { }
+      render();
+    }
   });
 })();
 </script>
