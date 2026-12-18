@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="assets/gate.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>四六级刷题</title>
+<meta name="description" content="免费的四六级刷题工具：练习即时判分、模拟考试限时计分、解析模式、错题重练、生词本、专项练习，数据只存在本地浏览器。">
+<link rel="stylesheet" href="assets/styles.css?v=20261217223814">
+<link rel="stylesheet" href="assets/newfeatures.css?v=20261217223814">
+<link rel="stylesheet" href="assets/panel.css?v=20261217223814">
+<link rel="stylesheet" href="assets/ai-card.css?v=20261217223814">
+<style>
+  .land-hero { text-align: center; padding: 8px 0 4px; }
+  .land-title { font-size: 22px; font-weight: 750; color: var(--ink); margin-bottom: 8px; }
+  .land-sub { font-size: 14px; color: var(--muted); line-height: 1.75; margin-bottom: 20px; }
+  .land-acts { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .land-acts .btn { min-width: 140px; }
+  .feat-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px; margin-top: 6px;
+  }
+  .feat {
+    border: 1px solid var(--line-2); border-radius: 13px;
+    padding: 14px 15px; background: #fff;
+  }
+  .feat-t { font-size: 13.5px; font-weight: 700; color: var(--ink); margin-bottom: 3px; }
+  .feat-d { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .bank-state {
+    display: flex; align-items: center; gap: 9px;
+    padding: 12px 15px; border-radius: 12px;
+    background: var(--pri-soft-2); border: 1px solid var(--pri-soft);
+    font-size: 13px; color: var(--ink-2); margin-bottom: 16px;
+  }
+  .bank-state.bad { background: var(--warm-bg); border-color: #f3ddb8; color: var(--warm); }
+  .bank-state b { color: var(--ink); }
+  /* 醒目提示条 */
+  .notice-card {
+    display: flex; gap: 16px; align-items: flex-start;
+    margin-top: 16px; padding: 20px 22px;
+    background: linear-gradient(135deg, #fff8ec 0%, #fdf3e3 100%);
+    border: 1.5px solid #f0d9a8; border-radius: 16px;
+    box-shadow: 0 2px 4px rgba(154, 90, 18, .05), 0 18px 40px -22px rgba(154, 90, 18, .3);
+  }
+  .notice-ico {
+    font-size: 28px; line-height: 1; flex: none;
+    width: 50px; height: 50px; border-radius: 13px;
+    background: #fff; border: 1px solid #f0d9a8;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .notice-body { flex: 1; min-width: 0; }
+  .notice-title {
+    font-size: 16px; font-weight: 750; color: #7a4a0e;
+    margin-bottom: 7px; letter-spacing: .2px;
+  }
+  .notice-text { font-size: 13.5px; color: #8a6420; line-height: 1.75; }
+  .notice-text strong { color: #7a4a0e; font-weight: 700; }
+  .notice-steps {
+    margin-top: 11px; padding: 9px 12px;
+    background: rgba(255, 255, 255, .7); border-radius: 9px;
+    font-size: 12.5px; color: #8a6420; line-height: 1.9;
+  }
+  .notice-steps span {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 17px; height: 17px; border-radius: 50%;
+    background: #e8bd6e; color: #fff; font-size: 10.5px; font-weight: 700;
+    margin-right: 3px; vertical-align: 1px;
+  }
+  .notice-acts { display: flex; gap: 8px; margin-top: 13px; flex-wrap: wrap; }
+  .notice-acts .btn.primary {
+    background: #b8761a;
+    box-shadow: 0 8px 18px -10px rgba(184, 118, 26, .8);
+  }
+  .notice-acts .btn.primary:hover { background: #9d6414; }
+  .notice-card.off { display: none; }
+  @media (max-width: 560px) {
+    .notice-card { flex-direction: column; padding: 16px; }
+    .notice-acts .btn { flex: 1; }
+  }
+
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-inner">
+    <div class="brand">
+      <span class="logo">CET</span>
+      <div>
+        <h1>四六级刷题</h1>
+        <p class="sub">练习 · 模考 · 解析 · 错题重练 · 生词本 · 专项练习</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="pill">免费 · 无需登录</span>
+      <a class="btn top-btn" href="settings.html">设置</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" style="margin-top:-28px;position:relative;z-index:2">
+    <div class="bank-state" id="bankState">
+      <span>📚</span>
+      <span id="bankStateText">正在加载题库…</span>
+    </div>
+
+    <div class="land-hero">
+      <div class="land-title">开始刷题</div>
+      <div class="land-sub">
+        题库已预设好，直接开始。做题记录、错题本、生词本只保存在你自己的浏览器里。
+      </div>
+      <div class="land-acts">
+        <a class="btn primary" href="practice.html">进入刷题 →</a>
+        <a class="btn ghost" href="practice.html?goto=special">专项练习</a>
+        <a class="btn ghost" href="practice.html?goto=wrong">错题重练</a>
+        <a class="btn ghost" href="practice.html?goto=vocab">生词本</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>功能一览</h2>
+      <span class="hint">全部免费，数据不离开你的浏览器</span>
+    </div>
+    <div class="feat-grid">
+      <div class="feat">
+        <div class="feat-t">练习模式</div>
+        <div class="feat-d">选完立即判分，马上看解析和答案定位</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">模拟考试</div>
+        <div class="feat-d">125 分钟倒计时，交卷后按 710 分制算分</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">解析模式</div>
+        <div class="feat-d">不用作答，直接看答案、译文和逐题解析</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">专项练习</div>
+        <div class="feat-d">按年份/场次挑题型，只练听力或阅读某一部分</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">错题重练</div>
+        <div class="feat-d">答错自动收录，答对自动移出，可一键重练</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">生词本</div>
+        <div class="feat-d">点词看释义，一键收录，记录来自哪篇材料</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">划句分析</div>
+        <div class="feat-d">选中句子看译文和成分拆解（除模考外都可用）</div>
+      </div>
+      <div class="feat">
+        <div class="feat-t">备份恢复</div>
+        <div class="feat-d">做题记录、错题、生词一键导出，换设备不丢</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 学习面板 -->
+  <section class="card" id="panelCard">
+    <div class="card-head">
+      <h2>学习面板</h2>
+      <span class="hint">全部来自你的真实练习记录</span>
+    </div>
+    <div id="panelMount"></div>
+  </section>
+
+  <!-- 今日复习清单 -->
+  <section class="card" id="reviewCard">
+    <div id="reviewMount"></div>
+  </section>
+
+  <!-- AI 增强说明 -->
+  <section class="card ai-card" id="aiCard">
+    <div class="ai-head">
+      <div>
+        <div class="ai-title">AI 增强 <span class="ai-badge">可选</span></div>
+        <div class="ai-sub">配置一个 API Key，就能获得更聪明的查词和句子解析</div>
+      </div>
+      <div class="ai-state" id="aiState">未启用</div>
+    </div>
+    <div class="ai-grid">
+      <div class="ai-feat">
+        <div class="ai-feat-ico">🔍</div>
+        <div class="ai-feat-t">查词给语境义</div>
+        <div class="ai-feat-d">点单词时告诉你它在<strong>这一句话里</strong>的意思，比如 <em>laid off</em> 会解释成「被解雇」而不是「放置」</div>
+      </div>
+      <div class="ai-feat">
+        <div class="ai-feat-ico">📝</div>
+        <div class="ai-feat-t">长难句精析</div>
+        <div class="ai-feat-d">划句后给出通顺译文、成分拆解、从句作用和<strong>易错点提醒</strong>，比规则分析准得多</div>
+      </div>
+      <div class="ai-feat">
+        <div class="ai-feat-ico">💰</div>
+        <div class="ai-feat-t">几乎不花钱</div>
+        <div class="ai-feat-d">一次查词约 ¥0.0001，正常刷题<strong>一个月不到 1 元</strong>，也可以完全不用</div>
+      </div>
+    </div>
+    <div class="ai-foot">
+      <div class="ai-note">不配置也能正常刷题，只是没有 AI 语境分析和精析。Key 只存在你自己的浏览器，不会上传。</div>
+      <a class="btn primary" href="settings.html" id="aiBtn">去设置 AI →</a>
+    </div>
+  </section>
+
+  <!-- 醒目提示：换设备前先备份 -->
+  <section class="notice-card" id="noticeCard">
+    <div class="notice-ico">💾</div>
+    <div class="notice-body">
+      <div class="notice-title">换设备 / 换浏览器前，请先备份你的学习记录</div>
+      <div class="notice-text">
+        题库是共享的，换哪台设备都能直接刷；但<strong>做题记录、错题本、生词本只存在你现在这台设备的浏览器里</strong>，
+        换设备、换浏览器或清理缓存都会丢失。
+      </div>
+      <div class="notice-steps">
+        <span>①</span>点下面「去备份」<span>②</span>点「复制备份」<span>③</span>粘贴到微信发给自己
+        <span>④</span>新设备打开本页点「从剪贴板恢复」
+      </div>
+      <div class="notice-acts">
+        <a class="btn primary" href="practice.html?goto=data">去备份 →</a>
+        <button type="button" class="btn ghost" id="noticeLater">我知道了</button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    题库由本站统一提供，换设备、换浏览器都能直接刷，不用导入。<br>
+    你的做题记录、错题本、生词本只存在自己这台电脑的浏览器里，不会上传到任何服务器；换设备或清除浏览器数据前，请先在刷题页的「备份恢复」里导出备份。
+  </footer>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  var K = 'cet_bank_v1';
+  var state = document.getElementById('bankState');
+  var text = document.getElementById('bankStateText');
+
+  function setState(ok, html) {
+    state.classList.toggle('bad', !ok);
+    text.innerHTML = html;
+  }
+
+  function fromFile() {
+    if (!window.fetch) return Promise.reject();
+    return fetch(((window.CET_DEPLOY && window.CET_DEPLOY.bankUrl) || 'data/bank.json') + '?v=' + Date.now(), { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (!j) return null;
+        var list = Array.isArray(j) ? j : (Array.isArray(j.papers) ? j.papers : null);
+        return (list && list.length) ? list : null;
+      });
+  }
+
+  function fromLocal() {
+    try {
+      var raw = localStorage.getItem(K);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      return (o && Array.isArray(o.papers) && o.papers.length) ? o.papers : null;
+    } catch (e) { return null; }
+  }
+
+  function describe(list, src) {
+    var n4 = list.filter(function (p) { return p.level === 'CET4'; }).length;
+    var n6 = list.filter(function (p) { return p.level === 'CET6'; }).length;
+    var qn = 0;
+    list.forEach(function (p) { qn += (p.questions || []).length; });
+    var sessions = {};
+    list.forEach(function (p) {
+      if (p.year && p.month) sessions[p.year + '-' + p.month] = 1;
+    });
+    var ns = Object.keys(sessions).length;
+    setState(true,
+      '题库已就绪：<b>' + list.length + '</b> 套（四级 ' + n4 + ' · 六级 ' + n6 + '），共 <b>'
+      + qn + '</b> 道题，覆盖 <b>' + ns + '</b> 个考试场次'
+      + (src === 'local' ? '　<span style="color:var(--muted)">（来自本地）</span>' : ''));
+  }
+
+  fromFile().then(function (list) {
+    if (list) { describe(list, 'file'); return; }
+    var loc = fromLocal();
+    if (loc) { describe(loc, 'local'); return; }
+    setState(false, '还没有题库。请管理员在 <b>admin.html</b> 导入并发布 bank.json。');
+  }).catch(function () {
+    var loc = fromLocal();
+    if (loc) { describe(loc, 'local'); return; }
+    setState(false, '题库文件读取失败。如果是双击打开本地文件，请改用本地服务器访问。');
+  });
+
+  /* 「我知道了」：本次会话内隐藏提示条 */
+  var notice = document.getElementById('noticeCard');
+  var later = document.getElementById('noticeLater');
+  try {
+    if (sessionStorage.getItem('cet_notice_off') === '1' && notice) notice.classList.add('off');
+  } catch (e) { }
+  if (later) {
+    later.addEventListener('click', function () {
+      if (notice) notice.classList.add('off');
+      try { sessionStorage.setItem('cet_notice_off', '1'); } catch (e) { }
+    });
+  }
+})();
+</script>
+<script src="assets/deploy-config.js"></script>
+<script src="assets/core.js?v=20261217223814"></script>
+<script src="assets/exam.js?v=20261217223814"></script>
+<script src="assets/ai.js?v=20261217223814"></script>
+<script src="assets/panel.js?v=20261217223814"></script>
+<script>
+/* ---------- 学习面板 + 今日复习清单 ---------- */
+(function () {
+  'use strict';
+  var P = window.CETPanel;
+  if (!P) return;
+
+  var panelMount = document.getElementById('panelMount');
+  var reviewMount = document.getElementById('reviewMount');
+  var paperCache = null;
+
+  /** 首页没有题库实例，按需从 bank.json 取一次，用于显示试卷标题和题号 */
+  function findPaper(id) {
+    if (!paperCache) return null;
+    for (var i = 0; i < paperCache.length; i++) {
+      if (paperCache[i].id === id) return paperCache[i];
+    }
+    return null;
+  }
+
+  function deps() {
+    return {
+      findPaper: findPaper,
+      infoOf: (window.CETExam && window.CETExam.infoOf) ? window.CETExam.infoOf : null
+    };
+  }
+
+  function draw() {
+    P.reloadReview();
+    var d = deps();
+    var panel = P.computePanel(d);
+    var list = P.computeReview(d);
+
+    P.renderPanel(panelMount, panel, d);
+    P.renderReview(reviewMount, list, {
+      wrongCount: panel.wrongCount,
+      vocabCount: panel.vocabCount
+    });
+  }
+
+  /* 复习清单交互 */
+  if (reviewMount) {
+    reviewMount.addEventListener('click', function (e) {
+      var t = e.target.closest ? e.target.closest('[data-rv]') : null;
+      if (!t) return;
+      var act = t.getAttribute('data-rv');
+      var key = t.getAttribute('data-rk');
+      if (!act || !key) return;
+
+      if (act === 'toggle') {
+        var now = !P.isDone(key);
+        P.mark(key, now);
+        draw();
+        return;
+      }
+
+      if (act === 'go') {
+        // 错题：进入错题重练，并带上这道题的定位
+        var raw = key.replace(/^q:/, '');
+        var parts = raw.split('::');
+        var pid = parts[0], qid = parts.slice(1).join('::');
+        location.href = 'practice.html?goto=wrong&redo=' + encodeURIComponent(pid + '::' + qid);
+        return;
+      }
+
+      if (act === 'word') {
+        // 生词：跳到生词本，并高亮这个单词
+        var w = key.replace(/^w:/, '');
+        location.href = 'practice.html?goto=vocab&hl=' + encodeURIComponent(w);
+        return;
+      }
+    });
+  }
+
+  /* 先取题库（用于标题），拿不到也照常渲染 */
+  function loadBankThenDraw() {
+    if (!window.fetch) { draw(); return; }
+    fetch(((window.CET_DEPLOY && window.CET_DEPLOY.bankUrl) || 'data/bank.json') + '?v=' + Date.now(), { cache: 'no-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        if (j) {
+          paperCache = Array.isArray(j) ? j : (Array.isArray(j.papers) ? j.papers : null);
+        }
+        draw();
+      })
+      .catch(function () { draw(); });
+  }
+
+  loadBankThenDraw();
+
+  // 从其他页面返回（bfcache）时刷新数据
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) loadBankThenDraw();
+  });
+})();
+</script>
+
+<script>
+/* ---------- 首页 AI 卡片状态 ---------- */
+(function () {
+  'use strict';
+  var AI = window.CETAI;
+  var card = document.getElementById('aiCard');
+  var state = document.getElementById('aiState');
+  var btn = document.getElementById('aiBtn');
+  if (!card || !AI) return;
+
+  function sync() {
+    var ready = AI.isReady();
+    var cfg = AI.getCfg();
+
+    if (ready) {
+      card.classList.add('on');
+      state.className = 'ai-state ready';
+      state.textContent = '已启用';
+      if (btn) {
+        btn.textContent = 'AI 设置';
+        btn.className = 'btn ghost';
+      }
+      // 已启用时只在底部留一行说明
+      var note = card.querySelector('.ai-note');
+      if (note) note.textContent = 'AI 增强已开启，查词和句子分析会自动调用。Key 只存在你的浏览器里。';
+      var sub = card.querySelector('.ai-sub');
+      if (sub) sub.textContent = '当前模型：' + (cfg.model || '—') + '　·　可在设置里更换或关闭';
+    } else {
+      card.classList.remove('on');
+      if (cfg.enabled) {
+        state.className = 'ai-state on';
+        state.textContent = '待填 Key';
+      } else {
+        state.className = 'ai-state';
+        state.textContent = '未启用';
+      }
+      if (btn) {
+        btn.textContent = '去设置 AI →';
+        btn.className = 'btn primary';
+      }
+    }
+  }
+
+  sync();
+  // 从设置页返回时刷新状态
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) sync();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') sync();
+  });
+})();
+</script>
+</body>
+</html>
