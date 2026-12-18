@@ -25,7 +25,7 @@
 .ai-state {
   flex: none; font-size: 12px; font-weight: 650;
   border-radius: 999px; padding: 4px 12px;
-  background: #eef2ef; color: var(--muted);
+  background: #EFEFF4; color: var(--muted);
   border: 1px solid var(--line);
 }
 .ai-state.on {
