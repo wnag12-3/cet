@@ -58,10 +58,12 @@
 
   function loadBank() {
     var bankUrl = (window.CET_DEPLOY && window.CET_DEPLOY.bankUrl) || 'data/bank.json';
+    // 首页优先用轻量索引（约 16KB），拿不到再回退完整题库
+    var metaUrl = (window.CET_DEPLOY && window.CET_DEPLOY.metaUrl) || 'data/bank-meta.json';
     var local = listOf(readLocal('cet_bank_v1'));
     if (local && local.length) papers = local;
     draw();
-    fetch(bankUrl, { cache: 'no-cache' })
+    fetch(metaUrl || bankUrl, { cache: 'no-cache' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (bank) {
         var list = listOf(bank);
