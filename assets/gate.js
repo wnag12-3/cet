@@ -101,16 +101,13 @@
     mask.className = 'gate-mask';
     mask.innerHTML =
       '<div class="gate-box">' +
-        '<div class="gate-logo">CET</div>' +
-        '<div class="gate-h">需要登录</div>' +
-        '<div class="gate-p">这是一个私人使用的刷题工具，请输入访问账号。</div>' +
+        '<h1 class="gate-h">登录</h1>' +
         '<label class="gate-l" for="gateU">账号</label>' +
         '<input class="gate-i" id="gateU" type="text" autocomplete="username" autofocus>' +
         '<label class="gate-l" for="gateP">密码</label>' +
         '<input class="gate-i" id="gateP" type="password" autocomplete="current-password">' +
         '<button class="gate-b" id="gateGo">进入</button>' +
-        '<div class="gate-err" id="gateErr"></div>' +
-        '<div class="gate-tip">登录一次后，这台设备会记住你</div>' +
+        '<div class="gate-err" id="gateErr" role="status"></div>' +
       '</div>';
     (document.body || document.documentElement).appendChild(mask);
 
@@ -151,7 +148,7 @@
       clear();
       location.reload();
     });
-    document.body.appendChild(b);
+    (document.querySelector('[data-logout]') || document.body).appendChild(b);
   }
 
   /* ---------------- 启动 ---------------- */
