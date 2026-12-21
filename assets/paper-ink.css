@@ -1,0 +1,240 @@
+/* ==================================================================
+ * Paper & Ink · 组件层
+ * 在 styles.css / practice.css / newfeatures.css 之后加载。
+ * 安静的外壳：中性纸白表面 + 单一墨水蓝强调色，颜色只落在主操作、
+ * 选中态和关键数字上。形状按尺寸分级，不一律药丸。动效只有解释性过渡。
+ * ================================================================== */
+
+/* ---------- 排版：三档字重（400 / 500 / 700），中文加粗靠字重不靠超粗 ---------- */
+.top h1 { font-size: 21px; font-weight: 700; letter-spacing: 0; line-height: 1.35; }
+.top .sub { font-size: 12px; font-weight: 400; line-height: 1.5; }
+.card-head h2 { font-size: 17px; font-weight: 700; line-height: 1.4; letter-spacing: 0; }
+.land-title { font-size: 22px; font-weight: 700; line-height: 1.35; }
+.stat .v { font-size: 26px; font-weight: 700; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.btn { font-weight: 500; letter-spacing: 0; }
+button, .btn, .chip, .opt-btn, .seg-chip, .rp-btn { font-family: var(--font); }
+
+/* ---------- 顶栏：安静的纸白应用栏，底部一条发丝线 ---------- */
+.top {
+  background: var(--paper-1);
+  color: var(--ink);
+  border-bottom: 1px solid var(--hairline);
+  padding: 22px 0 40px;
+}
+.brand .logo {
+  border-radius: var(--shape-md);
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  font-weight: 700;
+}
+.top .sub { color: var(--ink-body); opacity: 1; }
+.top .pill {
+  color: var(--ink-body);
+  background: var(--paper-3);
+  border: 1px solid var(--hairline);
+  font-weight: 500;
+}
+.top-btn {
+  border-radius: var(--shape-md);
+  background: transparent;
+  color: var(--ink-body);
+  border: 1px solid var(--hairline);
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+}
+.top-btn:hover { background: var(--paper-3); color: var(--ink); }
+.top-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.top-btn.primary:hover { background: var(--accent-deep); color: #fff; }
+/* 安静的次级导航：一行文字链接，不再是一排药丸 */
+.top-note { font-size: 12px; color: var(--ink-mute); white-space: nowrap; }
+.top-links { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.top-links a {
+  font-size: 13px; color: var(--ink-body); text-decoration: none;
+  padding: 4px 0; white-space: nowrap;
+  border-bottom: 1px solid transparent;
+  transition: color .15s cubic-bezier(.22,1,.36,1), border-color .15s cubic-bezier(.22,1,.36,1);
+}
+.top-links a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ---------- 按钮：按尺寸分级的圆角 + 轻过渡，无发光 ---------- */
+.btn {
+  position: relative;
+  border-radius: var(--shape-md);
+  border: 1px solid transparent;
+  min-height: 40px;
+  padding: 9px 20px;
+  font-size: 14px;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .15s cubic-bezier(.22,1,.36,1), border-color .15s cubic-bezier(.22,1,.36,1), transform .12s cubic-bezier(.22,1,.36,1);
+}
+.btn:active { transform: scale(.985); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+.btn.primary:hover { background: var(--accent-deep); }
+.btn.ghost {
+  background: transparent;
+  color: var(--ink-body);
+  border: 1px solid #DDD7CA;
+}
+.btn.ghost:hover { background: var(--paper-3); border-color: var(--ink-mute); color: var(--ink); }
+.btn.danger-ghost {
+  background: transparent; color: var(--error);
+  border: 1px solid var(--error-bg);
+}
+.btn.danger-ghost:hover { background: var(--error-bg); }
+.btn.sm { min-height: 32px; padding: 6px 12px; font-size: 12.5px; border-radius: var(--shape-sm); }
+
+/* ---------- 卡片：纸白表面 + 发丝线 + 极轻阴影 ---------- */
+.card, .stat, .ex-card, .res-hero, .grp, .feat, .lp-card,
+.paper, .rv, .modal-card, .transcript, .ref-box, .fb {
+  border-radius: var(--shape-lg);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--elev-1);
+}
+.card { background: var(--paper-0); }
+.modal-card { border-radius: var(--shape-xl); box-shadow: var(--elev-3); }
+.stat { background: var(--paper-0); }
+.stat .k, .stat .s { font-size: 12px; font-weight: 400; }
+
+/* ---------- 筛选芯片：药丸是筛选器的合理形态，选中用墨水蓝淡底 ---------- */
+.chips { background: transparent; border-radius: var(--shape-md); gap: 8px; padding: 0; }
+.chip {
+  border-radius: var(--shape-full);
+  border: 1px solid #DDD7CA;
+  background: var(--paper-0);
+  color: var(--ink-body);
+  padding: 6px 14px;
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+}
+.chip:hover { color: var(--ink); background: var(--paper-3); }
+.chip.on {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border-color: transparent;
+  box-shadow: none;
+}
+.filter-row .chip em { background: transparent; color: inherit; }
+
+/* 搜索框：浅凹面 */
+.search { border: 1px solid #DDD7CA; border-radius: var(--shape-md); background: var(--paper-3); }
+.search:focus { border-color: var(--accent); box-shadow: none; border-width: 1px; }
+
+/* ---------- 标签：小圆角文字，不用彩色药丸 ---------- */
+.tag { border-radius: var(--shape-sm); font-weight: 500; }
+.tag.lv4 { background: var(--accent-soft); color: var(--accent-deep); }
+.mode-tag { border-radius: var(--shape-xs); font-weight: 600; }
+
+/* ---------- 进度条：单一墨水蓝 ---------- */
+.ex-prog, .grp-bar { height: 6px; background: var(--paper-4); border-radius: var(--shape-full); }
+.ex-prog i, .grp-bar i { background: var(--accent); border-radius: var(--shape-full); }
+.lp-g-bar i { background: var(--accent); }
+
+/* ---------- 听力播放按钮 ---------- */
+.ap-btn {
+  border-radius: var(--shape-md);
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+.ap-btn:hover { background: var(--accent-deep); }
+.ap-btn.txt { background: var(--paper-4); color: var(--ink-body); border-radius: var(--shape-md); }
+.ap-btn.txt.on { background: var(--accent-soft); color: var(--accent-deep); box-shadow: none; }
+
+/* ---------- 答题选项：卡片式选中，8px 圆角 ---------- */
+.opt-btn {
+  border-radius: var(--shape-md);
+  border: 1px solid #DDD7CA;
+  background: var(--paper-0);
+  -webkit-tap-highlight-color: transparent;
+  transition: background .15s cubic-bezier(.22,1,.36,1), border-color .15s cubic-bezier(.22,1,.36,1);
+}
+.opt-btn:hover:not(:disabled) { background: var(--paper-3); }
+.opt-btn .ltr { border-radius: var(--shape-sm); background: var(--paper-4); color: var(--ink-body); }
+.opt-btn.sel { border: 2px solid var(--accent); background: var(--accent-softer); }
+.opt-btn.sel .ltr { background: var(--accent); color: #fff; }
+.opt-btn.good { background: var(--success-bg); border-color: var(--success); }
+.opt-btn.bad { background: var(--error-bg); border-color: var(--error); }
+.lopt, .wopt { border-radius: var(--shape-md); }
+
+/* ---------- 判分反馈：tonal 容器 ---------- */
+.fb.ok { background: var(--success-bg); border-color: transparent; }
+.fb.bad { background: var(--error-bg); border-color: transparent; }
+.fb-title { font-weight: 600; }
+
+/* ---------- 底部翻页栏 ---------- */
+.qnav {
+  border-radius: var(--shape-lg) var(--shape-lg) 0 0;
+  background: var(--paper-1);
+  border-top: 1px solid var(--hairline);
+}
+
+/* ---------- 答题卡弹层 ---------- */
+.modal-head .x { background: var(--paper-4); border-radius: var(--shape-md); }
+.snum { border-radius: var(--shape-sm); border: 1px solid #DDD7CA; }
+.snum.done { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent-deep); }
+.snum.right { background: var(--success); border-color: var(--success); }
+.snum.wrong { background: var(--error); border-color: var(--error); }
+.snum.cur { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- 结果页 ---------- */
+.res-score { font-weight: 700; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.rv.ok { border-left-color: var(--success); }
+.rv.bad { border-left-color: var(--error); }
+.rv-mark { font-weight: 600; }
+
+/* ---------- Snackbar ---------- */
+.toast { background: #2B2721; color: var(--paper-1); border-radius: var(--shape-md); font-weight: 400; }
+
+/* ---------- 分段 / 回听按钮 ---------- */
+.seg-chip, .rp-btn { border-radius: var(--shape-sm); font-weight: 500; }
+
+/* ---------- 线性图标：一套 lucide 风格，1.5 描边，跟随文字角色色 ---------- */
+[data-icon] svg { display: block; }
+.ico-inline { display: inline-flex; vertical-align: -3px; margin-right: 4px; color: inherit; }
+.ico-inline svg { width: 14px; height: 14px; }
+.bank-state [data-icon] svg { width: 16px; height: 16px; color: var(--accent); }
+.ai-feat-ico { color: var(--accent); }
+.ai-feat-ico svg { width: 20px; height: 20px; }
+.notice-ico { color: var(--accent); }
+.notice-ico svg { width: 22px; height: 22px; }
+.lock-ico { color: var(--accent); }
+.lock-ico svg { width: 28px; height: 28px; }
+.set-promo-t [data-icon] svg { width: 15px; height: 15px; }
+.diag-ico [data-icon] svg, .diag-ico svg { width: 15px; height: 15px; }
+.lp-empty-ico { opacity: .5; }
+.lp-empty-ico svg { width: 30px; height: 30px; }
+.rv-empty-ico { opacity: .5; }
+.rv-empty-ico svg { width: 30px; height: 30px; }
+.sc-ai-hint-ico { color: var(--accent); }
+.sc-ai-hint-ico svg { width: 15px; height: 15px; }
+.bk-drop-ico { color: var(--ink-mute); }
+.bk-drop-ico svg { width: 26px; height: 26px; }
+.bk-warn .ico-inline svg { color: var(--warning); width: 14px; height: 14px; }
+.bt-ico { color: var(--accent); }
+.bt-ico svg { width: 22px; height: 22px; }
+
+/* ---------- 试卷签名细节：等宽卷号，像试卷页脚 ---------- */
+.paper-id, .sig-no {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .02em;
+  color: var(--ink-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 紧凑语义符号（✓ ✕ ★ 等）统一为文字角色色，避免多彩杂色 ---------- */
+.sc-close, .wc-close, .sb-x, .sp-x, .diag-ico, .rv-mark, .sp-qitem em { color: var(--ink-mute); }
+.rv-mark.ok, .sp-qitem.ok em { color: var(--success); }
+.rv-mark.bad, .sp-qitem.bad em { color: var(--error); }
+.sb-ico { color: var(--ink-mute); }
+
+/* ---------- 中文排版：按字断行、短标题不落单字、不用斜体 ---------- */
+h1, h2, h3, .top h1, .card-head h2, .land-title { text-wrap: balance; line-break: strict; }
+body { line-height: 1.65; }
+i, em { font-style: normal; }
