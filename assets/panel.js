@@ -165,7 +165,7 @@
       var s = readJSON(K_SES, null);
       if (s && s.p && s.answers && typeof s.answers === 'object') {
         var answered = Object.keys(s.answers).length;
-        if (answered > 0 && s.mode !== 'analysis') {
+        if (s.mode === 'practice' || s.mode === 'mock') {
           pending = {
             paperId: s.p,
             mode: s.mode || 'practice',
@@ -294,22 +294,14 @@
 
   var GROUP_ORDER = ['听力', '阅读', '写作', '翻译'];
 
-  function renderPanel(mount, panel, deps) {
+  function renderPanel(mount, panel) {
     if (!mount) return;
-    deps = deps || {};
     var w = panel.week;
 
     var h = '';
 
-    /* ---- 无记录：引导状态 ---- */
     if (!panel.hasHistory) {
-      h += '<div class="lp-empty">';
-      h += '<div class="lp-empty-ico" data-icon="chart"></div>';
-      h += '<div class="lp-empty-t">还没有练习记录</div>';
-      h += '<div class="lp-empty-d">完成第一套练习后，这里会显示你的练习天数、答题量和各题型正确率。</div>';
-      h += '<div class="lp-empty-acts"><a class="btn primary" href="practice.html">开始第一次练习 →</a></div>';
-      h += '</div>';
-      mount.innerHTML = h;
+      mount.innerHTML = '<p class="lp-empty">暂无练习记录</p>';
       return;
     }
 
@@ -317,9 +309,8 @@
     h += '<div class="lp-cards">';
 
     h += '<div class="lp-card">';
-    h += '<div class="lp-k">近 7 天练习</div>';
+    h += '<div class="lp-k">练习天数</div>';
     h += '<div class="lp-v">' + w.activeDays + '<small>天</small></div>';
-    h += '<div class="lp-sub">' + (w.activeDays === 0 ? '这周还没练' : (w.activeDays >= 5 ? '保持得不错' : '继续加油')) + '</div>';
     h += '<div class="lp-days">';
     w.days.forEach(function (d) {
       var cls = d.rounds > 0 ? ' on' : '';
@@ -328,7 +319,7 @@
     h += '</div></div>';
 
     h += '<div class="lp-card">';
-    h += '<div class="lp-k">近 7 天答题</div>';
+    h += '<div class="lp-k">答题量</div>';
     h += '<div class="lp-v">' + w.answered + '<small>题</small></div>';
     h += '<div class="lp-sub">' + (w.answered === 0 ? '还没有作答' : '答对 ' + w.correct + ' 题') + '</div>';
     h += '</div>';
@@ -368,31 +359,8 @@
       h += '</div>';
     });
     if (!anyGroup) {
-      h += '<div class="lp-g-none">还没有分题型数据。完成一次练习或模考后，这里会按听力 / 阅读 / 写作 / 翻译分别统计。</div>';
+      h += '<div class="lp-g-none">暂无分题型数据</div>';
     }
-    h += '</div>';
-
-    /* ---- 待办入口 ---- */
-    h += '<div class="lp-links">';
-    if (panel.pending) {
-      var pw = null;
-      try { pw = deps.findPaper ? deps.findPaper(panel.pending.paperId) : null; } catch (e) { pw = null; }
-      var pTitle = pw ? pw.title : panel.pending.paperId;
-      var pTotal = pw && pw.questions ? pw.questions.length : 0;
-      h += '<a class="lp-link lp-resume" href="practice.html?paper=' + encodeURIComponent(panel.pending.paperId)
-        + '&mode=' + encodeURIComponent(panel.pending.mode) + '">';
-      h += '<span class="lp-link-ico">▶</span>';
-      h += '<span class="lp-link-b"><b>继续上次未完成的练习</b>';
-      h += '<em>' + esc(pTitle) + (pTotal ? '　已答 ' + panel.pending.answered + ' / ' + pTotal + ' 题' : '') + '</em></span>';
-      h += '<span class="lp-link-go">继续 →</span>';
-      h += '</a>';
-    }
-    h += '<div class="lp-quick">';
-    h += '<a class="lp-q" href="practice.html?goto=wrong"><b>' + panel.wrongCount + '</b><span>错题</span></a>';
-    h += '<a class="lp-q" href="practice.html?goto=vocab"><b>' + panel.vocabCount + '</b><span>生词</span></a>';
-    h += '<a class="lp-q" href="practice.html?goto=special"><b>专项</b><span>按题型练</span></a>';
-    h += '<a class="lp-q" href="practice.html?goto=data"><b>备份</b><span>导出记录</span></a>';
-    h += '</div>';
     h += '</div>';
 
     mount.innerHTML = h;
@@ -401,14 +369,13 @@
   /* ---------------------------------------------------------------- *
    * 渲染：今日复习清单
    * ---------------------------------------------------------------- */
-  function renderReview(mount, list, handlers) {
+  function renderReview(mount, list) {
     if (!mount) return;
-    handlers = handlers || {};
     var h = '';
 
     h += '<div class="rv-head">';
     h += '<div class="rv-head-l">';
-    h += '<div class="rv-title">今日复习清单</div>';
+    h += '<h2 class="rv-title">今日复习</h2>';
     h += '<div class="rv-date">' + dayKey() + '</div>';
     h += '</div>';
     if (list.total > 0) {
@@ -420,33 +387,13 @@
     }
     h += '</div>';
 
-    /* ---- 空状态 ---- */
     if (list.total === 0) {
-      var noWrong = (handlers.wrongCount || 0) === 0;
-      var noVocab = (handlers.vocabCount || 0) === 0;
-      h += '<div class="rv-empty">';
-      h += '<div class="rv-empty-ico" data-icon="check"></div>';
-      h += '<div class="rv-empty-t">今天没有待复习的内容</div>';
-      h += '<div class="rv-empty-d">';
-      if (noWrong && noVocab) {
-        h += '错题本和生词本都是空的。先去练几道题，答错的题会自动收进错题本，点过的单词也会进生词本。';
-      } else {
-        h += '今天的复习项目都完成了。（错题 ' + (handlers.wrongCount || 0) + ' · 生词 ' + (handlers.vocabCount || 0) + '）';
-      }
-      h += '</div>';
-      h += '<div class="rv-empty-acts">';
-      h += '<a class="btn primary" href="practice.html">开始练习 →</a>';
-      h += '<a class="btn ghost" href="practice.html?goto=wrong">查看错题本</a>';
-      h += '</div>';
-      h += '</div>';
+      h += '<p class="rv-empty">暂无待复习内容</p>';
       mount.innerHTML = h;
       return;
     }
 
-    /* ---- 全部完成 ---- */
-    if (list.allDone) {
-      h += '<div class="rv-done-tip"><span class="ico-inline" data-icon="check"></span>今天的复习清单已全部完成，明天再来看看。</div>';
-    }
+    if (list.allDone) h += '<p class="rv-done-tip">今日复习已完成</p>';
 
     /* ---- 错题项 ---- */
     if (list.questions.length) {
@@ -468,11 +415,10 @@
         h += '<div class="rv-item-acts">';
         h += '<button type="button" class="btn primary sm" data-rv="go" data-rk="' + esc(it.key) + '">去复习</button>';
         h += '<button type="button" class="btn ghost sm' + (done ? ' on' : '') + '" data-rv="toggle" data-rk="' + esc(it.key) + '">'
-          + (done ? '✓ 已完成' : '标记完成') + '</button>';
+          + (done ? '已完成' : '标记完成') + '</button>';
         h += '</div></div>';
       });
       h += '</div>';
-      h += '<div class="rv-sec-note">点「去复习」会进入错题重练，答对后这道题会自动从错题本移除。</div>';
       h += '</div>';
     }
 
@@ -492,7 +438,7 @@
         h += '<div class="rv-item-acts">';
         h += '<button type="button" class="btn ghost sm" data-rv="word" data-rk="' + esc(it.key) + '">看释义</button>';
         h += '<button type="button" class="btn ghost sm' + (done ? ' on' : '') + '" data-rv="toggle" data-rk="' + esc(it.key) + '">'
-          + (done ? '✓ 已完成' : '标记完成') + '</button>';
+          + (done ? '已完成' : '标记完成') + '</button>';
         h += '</div></div>';
       });
       h += '</div>';
