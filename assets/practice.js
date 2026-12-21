@@ -301,12 +301,6 @@
     return out;
   }
   function practiceRate(r) { return r.answered ? Math.round(r.correct / r.answered * 100) : 0; }
-  function bestMockScore(pid) {
-    var best = null;
-    rec.history.forEach(function (r) { if (r.p === pid && r.mode === 'mock' && (best == null || r.earned > best)) best = r.earned; });
-    return best;
-  }
-
   /* ================================================================== *
    * 生词本
    *   { v:1, words: { "apple": { w, pos, def, note, src, examples[], at, seen, mastered } } }
@@ -563,10 +557,24 @@
     if (hit) {
       var e = hit.entry;
       if (hit.from) h += '<div class="wc-note">原形：<b>' + esc(hit.key) + '</b></div>';
+
+      // 本句中的意思
+      var _sense = ctxText ? pickSenseForContext(word, e, ctxText) : null;
+      if (_sense && _sense.def) {
+        h += '<div class="wc-sense">';
+        h += '<div class="wc-sense-t">本句中的意思</div>';
+        h += '<div class="wc-sense-d">' + esc(_sense.def) + '</div>';
+        if (_sense.reason) h += '<div class="wc-sense-r">依据：' + esc(_sense.reason) + '</div>';
+        if (ctxText) h += '<div class="wc-sense-ctx">' + esc(ctxText.length > 110 ? ctxText.slice(0, 110) + '…' : ctxText) + '</div>';
+        h += '</div>';
+      }
+
       h += '<div class="wc-defs">';
-      h += '<div class="wc-sec-t">中文释义' + (e.pos ? '　<span class="wc-pos">' + esc(e.pos) + '</span>' : '') + '</div>';
+      h += '<div class="wc-sec-t">全部义项' + (e.pos ? '　<span class="wc-pos">' + esc(e.pos) + '</span>' : '') + '</div>';
       (e.defs || []).forEach(function (d, i) {
-        h += '<div class="wc-def"><i>' + (i + 1) + '</i>' + esc(d) + '</div>';
+        var _cur = (_sense && _sense.idx === i);
+        h += '<div class="wc-def' + (_cur ? ' wc-def-cur' : '') + '"><i>' + (i + 1) + '</i>' + esc(d)
+          + (_cur ? '<span class="wc-cur-tag">本句</span>' : '') + '</div>';
       });
       h += '</div>';
       if (e.cet4 && e.cet4.length) {
@@ -1152,7 +1160,7 @@
       h += '<button type="button" class="sb-btn sb-mark' + (_noOn ? ' on-no' : '') + '" data-sel="markNo" title="标记为不懂">'
         + '<span class="sb-ico">?</span>不懂</button>';
       h += '<button type="button" class="sb-btn sb-mark' + (_impOn ? ' on-imp' : '') + '" data-sel="markImp" title="标记为重要">'
-        + '<span class="sb-ico">★</span>重要</button>';
+        + '重要</button>';
       h += '<button type="button" class="sb-btn" data-sel="copy">'
         + '<span class="sb-ico">⧉</span>复制</button>';
       h += '<button type="button" class="sb-btn sb-x" data-sel="close" aria-label="关闭">✕</button>';
@@ -1218,9 +1226,11 @@
     try { r = en.analyze(text); }
     catch (e) { toast('分析失败：' + (e && e.message ? e.message : '未知错误')); return; }
 
-    el.scard.innerHTML = renderSentCardLocalBody(text, r, src, '');
+    el.scard.innerHTML = renderSentCardLocalBody(text, r, src, '') + sentNoteBlockHTML(text);
     el.scard.hidden = false;
     el.scard.scrollTop = 0;
+    bindSent3in1();
+    bindSent3in1();
 
     // 未配置 AI：在卡片顶部加引导条
     var AIh = window.CETAI;
@@ -1344,7 +1354,7 @@
     h += '<div class="sc-sec"><div class="sc-ai-loading"><span class="wc-ai-dot"></span>AI 正在分析句子结构与译文…</div></div>';
     h += '<div class="sc-acts"><button type="button" class="btn ghost sm" data-sc="close">关闭</button></div>';
 
-    el.scard.innerHTML = h;
+    el.scard.innerHTML = h + sentNoteBlockHTML(text);
     el.scard.hidden = false;
     el.scard.scrollTop = 0;
 
@@ -1505,6 +1515,10 @@
     if (el.vocab) el.vocab.hidden = name !== 'vocab';
     if (el.special) el.special.hidden = name !== 'special';
     if (el.data) el.data.hidden = name !== 'data';
+    document.querySelectorAll('.study-nav [data-goto]').forEach(function (link) {
+      if (link.dataset.goto === name) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
     window.scrollTo(0, 0);
   }
   function goStart() {
@@ -1528,30 +1542,18 @@
 
   function startPaperHTML(p) {
     var hl = historyFor(p.id);
-    var s = C.summarize([p]);
-    var dist = ['听力', '阅读', '翻译', '写作'].filter(function (g) { return s.byGroup[g] > 0; })
-      .map(function (g) { return g + ' ' + s.byGroup[g]; }).join(' · ');
+    var meta = [p.questions.length + ' 题', p.durationMinutes + ' 分钟'];
+    if (hl.practice) meta.push('上次练习 ' + practiceRate(hl.practice) + '%');
+    if (hl.mock) meta.push('上次模考 ' + fmtScore(hl.mock.earned) + ' 分');
 
     var h = '<article class="paper start-paper" data-id="' + esc(p.id) + '">';
     h += '<div class="p-head"><div class="p-main">';
-    h += '<div class="p-title">' + esc(p.title) + '<span class="pid">' + esc(p.id) + '</span></div>';
-    h += '<div class="p-meta">';
-    h += '<span class="tag ' + (p.level === 'CET4' ? 'lv4' : 'lv6') + '">' + (p.level === 'CET4' ? '英语四级' : '英语六级') + '</span>';
-    h += '<span class="tag">' + p.year + ' 年 ' + p.month + ' 月</span>';
-    h += '<span class="tag">' + p.questions.length + ' 题</span>';
-    if (dist) h += '<span class="tag">' + esc(dist) + '</span>';
-    h += '<span class="tag">' + p.durationMinutes + ' 分钟</span>';
-    if (hl.practice) h += '<span class="tag hist">上次练习：正确率 ' + practiceRate(hl.practice) + '%</span>';
-    if (hl.mock) {
-      h += '<span class="tag hist">上次模考：' + fmtScore(hl.mock.earned) + ' / ' + fmtScore(hl.mock.full) + ' 分';
-      if (hl.mock.full < 709.5 && bestMockScore(p.id) != null && bestMockScore(p.id) > hl.mock.earned) h += '（最高 ' + fmtScore(bestMockScore(p.id)) + '）';
-      h += '</span>';
-    }
-    h += '</div></div>';
+    h += '<h3 class="p-title">' + esc(p.title) + '</h3>';
+    h += '<div class="p-meta">' + esc(meta.join(' · ')) + '</div></div>';
     h += '<div class="p-actions">';
-    h += '<button type="button" class="btn primary sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="practice">练习模式</button>';
-    h += '<button type="button" class="btn ghost sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="mock">模拟考试</button>';
-    h += '<button type="button" class="btn ghost sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="analysis">解析模式</button>';
+    h += '<button type="button" class="btn primary sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="practice">练习</button>';
+    h += '<button type="button" class="btn ghost sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="mock">模考</button>';
+    h += '<button type="button" class="btn ghost sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="analysis">解析</button>';
     h += '</div></div></article>';
     return h;
   }
@@ -1873,6 +1875,7 @@
     h += '<div class="wrong-actions">';
     h += '<button type="button" class="btn primary" data-act="practiceAll">重练全部（' + filtered.length + ' 题）</button>';
     h += '<button type="button" class="btn ghost" data-act="practiceGroup"' + (wrongFilter.group === 'ALL' ? ' disabled' : '') + '>只练「' + (wrongFilter.group === 'ALL' ? '当前筛选' : wrongFilter.group) + '」</button>';
+    h += '<button type="button" class="btn ghost" data-act="clearMastered">清零已掌握</button>';
     h += '<button type="button" class="btn danger-ghost" data-act="clearWrong">清空错题本</button>';
     h += '</div>';
     h += '</section>';
@@ -2324,17 +2327,7 @@
 
   function renderStart() {
     var papers = sortPapers(bank.papers);
-    var wrongCount = Object.keys(rec.wrong || {}).length;
-    var mockCount = rec.history.filter(function (r) { return r.mode === 'mock'; }).length;
-    var practiceCount = rec.history.length - mockCount;
-    var n4 = 0, n6 = 0;
-    papers.forEach(function (p) { if (p.level === 'CET4') n4++; else if (p.level === 'CET6') n6++; });
-
-    var h = '<section class="stats start-stats">';
-    h += statHTML(papers.length + '<small>套</small>', '题库试卷', '四级 ' + n4 + ' · 六级 ' + n6);
-    h += statHTML(rec.history.length + '<small>次</small>', '已完成练习', '练习 ' + practiceCount + ' · 模考 ' + mockCount);
-    h += statHTML(wrongCount + '<small>题</small>', '错题本', wrongCount ? '答对后自动移除' : '暂无错题');
-    h += '</section>';
+    var h = '';
 
     if (!papers.length) {
       h += '<section class="card"><div class="empty"><b>题库还是空的</b>先去题库管理页导入 JSON / CSV / Excel 题库，再回来刷题。'
@@ -2349,7 +2342,7 @@
 
     // 年份：只列出当前级别下真实存在的年份（倒序）
     var yearSet = {};
-    levelPool.forEach(function (p) { if (p.year) yearSet[p.year] = (yearSet[p.year] || 0) + 1; });
+    levelPool.forEach(function (p) { if (p.year) yearSet[p.year] = true; });
     var years = Object.keys(yearSet).map(Number).sort(function (a, b) { return b - a; });
     // 当前选中的年份若已不存在则回落
     if (ui.startYear !== 'ALL' && years.indexOf(Number(ui.startYear)) < 0) ui.startYear = 'ALL';
@@ -2361,8 +2354,7 @@
     yearPool.forEach(function (p) {
       if (!p.year || !p.month) return;
       var k = p.year + '-' + (p.month < 10 ? '0' + p.month : p.month);
-      if (!sessMap[k]) sessMap[k] = { key: k, year: p.year, month: p.month, n: 0 };
-      sessMap[k].n++;
+      sessMap[k] = { key: k, year: p.year, month: p.month };
     });
     var sessions = Object.keys(sessMap).map(function (k) { return sessMap[k]; })
       .sort(function (a, b) { return b.key.localeCompare(a.key); });
@@ -2374,54 +2366,37 @@
       return k === ui.startSession;
     });
 
-    h += '<section class="card">';
-    h += '<div class="card-head"><h2>选择试卷开始</h2><span class="hint">练习即时判分 · 模考限时计分 · 解析模式直接看答案与解析</span></div>';
+    h += '<section class="card paper-list-card">';
+    h += '<div class="card-head"><h2>历年真题</h2><span class="hint">' + papers.length + ' 套</span></div>';
+    var saved = loadSession();
+    var unfinished = saved && findPaper(saved.p);
+    if (unfinished) {
+      h += '<div class="paper-resume"><a class="study-link" href="practice.html?paper=' + encodeURIComponent(saved.p)
+        + '&mode=' + encodeURIComponent(saved.mode) + '">继续答题</a><span class="hint"> · ' + esc(unfinished.title) + '</span></div>';
+    }
 
-    // 第一级：级别
-    h += '<div class="filter-row"><span class="filter-label">级别</span><div class="chips" role="tablist" aria-label="按级别筛选">';
-    var cnt4 = papers.filter(function (p) { return p.level === 'CET4'; }).length;
-    var cnt6 = papers.filter(function (p) { return p.level === 'CET6'; }).length;
-    [['ALL', '全部 ' + papers.length], ['CET4', '四级 ' + cnt4], ['CET6', '六级 ' + cnt6]].forEach(function (it) {
-      if (it[0] !== 'ALL' && it[0] === 'CET6' && cnt6 === 0) return;
-      h += '<button type="button" class="chip' + (ui.startLevel === it[0] ? ' on' : '') + '" data-level="' + it[0] + '">' + it[1] + '</button>';
-    });
-    h += '</div></div>';
-
-    // 第二级：年份
-    if (years.length > 1) {
-      h += '<div class="filter-row"><span class="filter-label">年份</span><div class="chips" role="tablist" aria-label="按年份筛选">';
-      h += '<button type="button" class="chip' + (ui.startYear === 'ALL' ? ' on' : '') + '" data-year="ALL">全部</button>';
-      years.forEach(function (y) {
-        h += '<button type="button" class="chip' + (Number(ui.startYear) === y ? ' on' : '') + '" data-year="' + y + '">' + y + ' 年' + '<em>' + yearSet[y] + '</em></button>';
+    function filter(key, label, values, current) {
+      var html = '<label class="paper-filter">' + label + '<select data-paper-filter="' + key + '">';
+      values.forEach(function (option) {
+        html += '<option value="' + esc(option[0]) + '"' + (String(option[0]) === String(current) ? ' selected' : '')
+          + '>' + esc(option[1]) + '</option>';
       });
-      h += '</div></div>';
+      return html + '</select></label>';
     }
 
-    // 第三级：场次（年月）
-    if (sessions.length > 1 || ui.startSession !== 'ALL') {
-      h += '<div class="filter-row"><span class="filter-label">场次</span><div class="chips" role="tablist" aria-label="按考试场次筛选">';
-      h += '<button type="button" class="chip' + (ui.startSession === 'ALL' ? ' on' : '') + '" data-session="ALL">全部场次</button>';
-      sessions.forEach(function (s) {
-        var on = ui.startSession === s.key;
-        h += '<button type="button" class="chip' + (on ? ' on' : '') + '" data-session="' + s.key + '">'
-          + s.year + ' 年 ' + s.month + ' 月<em>' + s.n + '</em></button>';
-      });
-      h += '</div></div>';
-    }
+    var levels = [['ALL', '全部'], ['CET4', '四级']];
+    if (papers.some(function (p) { return p.level === 'CET6'; })) levels.push(['CET6', '六级']);
+    var yearOptions = [['ALL', '全部年份']].concat(years.map(function (y) { return [y, y + ' 年']; }));
+    var sessionOptions = [['ALL', '全部场次']].concat(sessions.map(function (item) {
+      return [item.key, item.year + ' 年 ' + item.month + ' 月'];
+    }));
 
-    // 当前筛选摘要
-    var crumbs = [];
-    crumbs.push(ui.startLevel === 'ALL' ? '全部级别' : (ui.startLevel === 'CET4' ? '四级' : '六级'));
-    var hasSession = ui.startSession !== 'ALL' && sessMap[ui.startSession];
-    if (hasSession) {
-      // 场次已包含年月，无需再单独写年份
-      crumbs.push(sessMap[ui.startSession].year + ' 年 ' + sessMap[ui.startSession].month + ' 月');
-    } else if (ui.startYear !== 'ALL') {
-      crumbs.push(ui.startYear + ' 年');
-    }
-    h += '<div class="filter-summary">当前：<b>' + esc(crumbs.join(' · ')) + '</b>　共 ' + list.length + ' 套试卷'
-      + (list.length !== papers.length ? '　<a href="#" class="reset-filter" data-resetfilter="1">清除筛选</a>' : '')
-      + '</div>';
+    h += '<div class="paper-filters">';
+    h += filter('level', '级别', levels, ui.startLevel);
+    h += filter('year', '年份', yearOptions, ui.startYear);
+    h += filter('session', '场次', sessionOptions, ui.startSession);
+    h += '</div>';
+    if (list.length !== papers.length) h += '<p class="hint">筛选结果：' + list.length + ' 套</p>';
 
     if (!list.length) {
       h += '<div class="empty"><b>这个筛选下没有试卷</b>换一个年份或场次试试，或去题库管理页导入更多试卷。</div>';
@@ -2868,7 +2843,8 @@
     if (!window.confirm(msg)) return;
     var wasWrong = !!ses.wrongMode;
     var wasSpecial = !!ses.specialMode;
-    discardSession();
+    if (wasWrong || wasSpecial) { ses = null; stopTimer(); pauseAudio(); }
+    else discardSession();
     if (wasWrong) { wrongPaper = null; renderWrong(); showView('wrong'); return; }
     if (wasSpecial) { specialPaper = null; renderSpecial(); showView('special'); return; }
     goStart();
@@ -2896,10 +2872,28 @@
    * 作答界面渲染
    * ================================================================== */
   function renderExam() {
+    // 同屏作答：先切换容器，再渲染
+    try {
+      var switched = syncSplitTargets();
+      if (switched) {
+        // 切到另一套容器：把两边都清空，防止旧内容残留
+        var pbA = document.getElementById('passageBox');
+        var qbA = document.getElementById('qBox');
+        var pbB = document.getElementById('passageBoxSingle');
+        var qbB = document.getElementById('qBoxSingle');
+        [pbA, qbA, pbB, qbB].forEach(function (n) {
+          if (n && n !== el.passage && n !== el.qbox) n.innerHTML = '';
+        });
+      }
+    } catch (e) { }
     // 渲染完成后刷新标记：材料是异步拼的，多试几次直到出现词元素
     // 刷新右侧面板（只在已打开时更新内容）
     setTimeout(function () {
       try { bindSidePanel(); if (sideState.open) renderSidePanel(); } catch (e) { }
+      try {
+        var _p = currentPaper();
+        if (_p && ses) applyHint(_p.questions[ses.idx]);
+      } catch (e) { }
     }, 100);
     (function markTick(n) {
       setTimeout(function () {
@@ -3062,10 +3056,11 @@
       h += '</div>';
       if (pg.audio) {
         h += '<div class="ap" id="ap">'
-          + '<button type="button" class="ap-btn" data-role="play" aria-label="播放">▶</button>'
+          + '<button type="button" class="ap-btn" data-role="play" aria-label="播放">播放</button>'
           + '<div class="ap-mid"><input type="range" class="ap-seek" min="0" max="1000" value="0" step="1" aria-label="播放进度">'
           + '<div class="ap-times"><span data-role="cur">00:00</span><span class="ap-sep">/</span><span data-role="dur">00:00</span></div></div>'
           + '<button type="button" class="ap-btn txt" data-role="rate" aria-label="播放速度">' + rateLabel(ui.rate) + '</button>'
+          + '<button type="button" class="ap-btn txt" data-role="sentloop" aria-label="单句循环" aria-pressed="false" title="只循环当前这一句">句循环</button>'
           + '<button type="button" class="ap-btn txt" data-role="segloop" aria-label="段落循环" aria-pressed="false" title="只循环当前段">段循环</button>'
           + '<button type="button" class="ap-btn txt" data-role="loop" aria-label="单曲循环" aria-pressed="false">循环</button>'
           + '</div>'
@@ -3178,8 +3173,8 @@
         audio.pause();
       }
     });
-    audio.addEventListener('play', function () { btnPlay.textContent = '⏸'; btnPlay.setAttribute('aria-label', '暂停'); ap.classList.add('playing'); });
-    audio.addEventListener('pause', function () { btnPlay.textContent = '▶'; btnPlay.setAttribute('aria-label', '播放'); ap.classList.remove('playing'); });
+    audio.addEventListener('play', function () { btnPlay.textContent = '暂停'; btnPlay.setAttribute('aria-label', '暂停'); ap.classList.add('playing'); });
+    audio.addEventListener('pause', function () { btnPlay.textContent = '播放'; btnPlay.setAttribute('aria-label', '播放'); ap.classList.remove('playing'); });
     audio.addEventListener('ended', function () {
       if (audio.loop) return;
       seek.value = '0'; curT.textContent = '00:00';
@@ -3303,8 +3298,39 @@
       });
     }
 
-    // 段循环执行
+    // ---- 单句循环 ----
+    var sentLoopBtn = ap.querySelector('[data-role="sentloop"]');
+    var sentLoop = { on: false, start: 0, end: 0 };
+
+    if (sentLoopBtn) {
+      sentLoopBtn.addEventListener('click', function () {
+        sentLoop.on = !sentLoop.on;
+        sentLoopBtn.classList.toggle('on', sentLoop.on);
+        sentLoopBtn.setAttribute('aria-pressed', String(sentLoop.on));
+        if (sentLoop.on) {
+          // 句范围 = 当前题所在段内，从当前播放位置起 6 秒（作答提示句）
+          loadTimeData(function () {
+            var td = getTimeData(curPaperId());
+            var qt = td ? questionTime(td, qnum) : null;
+            sentLoop.start = audio.currentTime || (qt ? qt.start : 0);
+            sentLoop.end = qt ? Math.max(qt.ansStart, sentLoop.start + 3) : sentLoop.start + 6;
+            audio.currentTime = sentLoop.start;
+            toast('句循环：' + fmtTime(sentLoop.start) + ' - ' + fmtTime(sentLoop.end));
+          });
+        } else {
+          toast('已关闭句循环');
+        }
+      });
+    }
+
+    // 段循环 / 句循环执行
     audio.addEventListener('timeupdate', function () {
+      if (sentLoop.on && sentLoop.end > sentLoop.start) {
+        if (audio.currentTime >= sentLoop.end - 0.12) {
+          audio.currentTime = sentLoop.start;
+        }
+        return;
+      }
       if (!seg.active) return;
       if (audio.currentTime >= seg.end - 0.15) {
         audio.currentTime = seg.start;
@@ -3329,7 +3355,7 @@
 
         var wrap = document.createElement('div');
         wrap.className = 'rp-wrap';
-        wrap.innerHTML = '<button type="button" class="rp-btn" data-rp="toggle">▶ 回听</button>'
+        wrap.innerHTML = '<button type="button" class="rp-btn" data-rp="toggle">回听</button>'
           + '<div class="rp-menu" hidden>'
           + '<button type="button" data-rp-go="stem">题干 <em>' + fmtTime(qt.start) + '</em></button>'
           + '<button type="button" data-rp-go="range">答案范围 <em>' + fmtTime(qt.ansStart) + ' - ' + fmtTime(qt.ansEnd) + '</em></button>'
@@ -3588,6 +3614,661 @@
   }
 
 
+
+
+
+
+
+  /* ================================================================== *
+   * 题数回顾：本套做过多少、对了多少、还差多少
+   * ================================================================== */
+  function paperReview(pid) {
+    var paper = findPaper(pid);
+    if (!paper) return null;
+    var qs = paper.questions || [];
+    var total = qs.length;
+    var done = 0, right = 0, wrong = 0;
+    var ans = {};
+
+    // 当前会话里的作答
+    if (ses && ses.p === pid && ses.answers) ans = ses.answers;
+
+    qs.forEach(function (q) {
+      var a = ans[q.id];
+      var picked = a && a.picked;
+      if (!picked) return;
+      done++;
+      if (picked === q.answer) right++; else wrong++;
+    });
+
+    // 历史记录里的错题
+    var histWrong = 0;
+    Object.keys(rec.wrong || {}).forEach(function (k) {
+      var w = rec.wrong[k];
+      if (w && w.p === pid) histWrong++;
+    });
+
+    return {
+      total: total, done: done, right: right, wrong: wrong,
+      left: total - done, histWrong: histWrong,
+      rate: done ? Math.round(right / done * 100) : 0
+    };
+  }
+
+  /** 题数回顾卡片（放在右侧面板「本篇记录」里） */
+  function reviewHTML(pid) {
+    var r = paperReview(pid);
+    if (!r) return '';
+    var h = '<div class="rv-wrap">';
+    h += '<div class="rv-nums">';
+    h += '<div class="rv-n"><b>' + r.done + '</b><span>已做</span></div>';
+    h += '<div class="rv-n ok"><b>' + r.right + '</b><span>答对</span></div>';
+    h += '<div class="rv-n bad"><b>' + r.wrong + '</b><span>答错</span></div>';
+    h += '<div class="rv-n"><b>' + r.left + '</b><span>未做</span></div>';
+    h += '</div>';
+    h += '<div class="rv-bar"><i style="width:' + (r.done ? Math.max(2, r.rate) : 0) + '%"></i></div>';
+    h += '<div class="rv-foot">正确率 ' + (r.done ? r.rate + '%' : '—')
+      + '　·　共 ' + r.total + ' 题'
+      + (r.histWrong ? '　·　错题本 ' + r.histWrong + ' 道' : '') + '</div>';
+    h += '</div>';
+    return h;
+  }
+
+  /* ================================================================== *
+   * 错题清零：只清「已掌握」的（重做过的、或在后续练习中答对的）
+   * ================================================================== */
+  function clearMasteredWrong(pid) {
+    // 从存储重新加载，避免内存里是旧数据
+    try {
+      var fresh = loadRecords();
+      if (fresh && fresh.wrong) rec.wrong = fresh.wrong;
+    } catch (e) { }
+
+    var removed = 0;
+    var keep = {};
+    var now = Date.now();
+    var DAY = 86400000;
+
+    Object.keys(rec.wrong || {}).forEach(function (k) {
+      var w = rec.wrong[k];
+      if (!w) { removed++; return; }
+      if (pid && w.p !== pid) { keep[k] = w; return; }
+
+      // 「已掌握」判定（满足其一即清）：
+      //   1. 只错过 1 次，且距今超过 3 天（说明没再犯）
+      //   2. 距今超过 30 天没再错
+      var cnt = w.count || 1;
+      var age = now - (w.at || now);
+      var mastered = (cnt <= 1 && age > 3 * DAY) || (age > 30 * DAY);
+
+      if (mastered) { removed++; return; }
+      keep[k] = w;
+    });
+
+    if (!removed) {
+      toast('没有可以清零的错题（都是近期反复错的）');
+      return 0;
+    }
+
+    // 同步清掉快照
+    Object.keys(rec.wrong || {}).forEach(function (k) {
+      if (!keep[k]) {
+        var wOld = rec.wrong[k];
+        if (wOld) { try { dropWrongSnapshot(wOld.p, wOld.q); } catch (e) { } }
+      }
+    });
+
+    rec.wrong = keep;
+    saveRecords();
+    try { renderWrong(); } catch (e) { }
+    try { if (sideState.open) renderSidePanel(); } catch (e) { }
+    toast('已清零 ' + removed + ' 道掌握的错题');
+    return removed;
+  }
+
+  /* ================================================================== *
+   * 划句三合一：翻译（卡片已有）+ 高亮原文 + 写笔记
+   * ================================================================== */
+  var K_SNOTE = 'cet_sent_notes_v1';
+
+  function loadSentNotes() {
+    try {
+      var raw = localStorage.getItem(K_SNOTE);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object') return o;
+      }
+    } catch (e) { }
+    return {};
+  }
+
+  function saveSentNotes(o) {
+    try { localStorage.setItem(K_SNOTE, JSON.stringify(o)); return true; }
+    catch (e) { return false; }
+  }
+
+  /** 句子键：试卷 + 文本摘要 */
+  function sentNoteKey(text) {
+    var pid = (ses && typeof ses.p === 'string' && ses.p) ? ses.p : 'misc';
+    var t = String(text || '').replace(/\s+/g, ' ').trim();
+    var h = 5381;
+    for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+    return pid + '|' + (h >>> 0).toString(36);
+  }
+
+  /** 句子卡片的「高亮 + 笔记」区块 */
+  function sentNoteBlockHTML(text) {
+    var all = loadSentNotes();
+    var k = sentNoteKey(text);
+    var cur = all[k] || {};
+    var h = '<div class="s3-block sent-3in1">';
+
+    // 高亮按钮
+    h += '<div class="s3-acts">';
+    h += '<button type="button" class="btn ' + (cur.hl ? '' : 'ghost') + ' sm" data-s3="hl"'
+      + ' aria-pressed="' + (cur.hl ? 'true' : 'false') + '">'
+      + (cur.hl ? '✓ 原文已高亮' : '高亮原文') + '</button>';
+    h += '</div>';
+
+    // 笔记输入
+    h += '<div class="s3-block">';
+    h += '<div class="s3-t">写点笔记（保存后可在原文里回看）</div>';
+    h += '<textarea class="s3-note" data-s3-note placeholder="这句话为什么难？用了什么结构？…">'
+      + esc(cur.note || '') + '</textarea>';
+    h += '<div class="s3-acts" style="margin-top:7px">'
+      + '<button type="button" class="btn primary sm" data-s3="save">保存笔记</button>'
+      + (cur.note ? '<button type="button" class="btn ghost sm" data-s3="del">删除</button>' : '')
+      + '</div>';
+    h += '</div>';
+
+    h += '</div>';
+    return h;
+  }
+
+  /** 在原文里给某句加高亮 */
+  function markSentenceInPassage(text, on) {
+    var scope = el.passage;
+    if (!scope) return 0;
+    var learn = scope.querySelector('.learnable');
+    if (!learn) return 0;
+
+    // 先清掉旧高亮
+    Array.prototype.forEach.call(learn.querySelectorAll('.sent-hl'), function (n) {
+      n.classList.remove('sent-hl');
+    });
+    if (!on) return 0;
+
+    var words = learn.querySelectorAll('.w, .w-mini');
+    if (!words.length) return 0;
+
+    function letters(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+    var bare = '';
+    var spans = [];
+    Array.prototype.forEach.call(words, function (w) {
+      var t = letters(w.textContent);
+      spans.push({ s: bare.length, e: bare.length + t.length, el: w });
+      bare += t;
+    });
+
+    var target = letters(text);
+    if (target.length < 4) return 0;
+    var pos = bare.indexOf(target);
+    if (pos < 0) {
+      var head = target.slice(0, 28);
+      pos = bare.indexOf(head);
+      if (pos < 0) return 0;
+      target = head;
+    }
+    var end = pos + target.length;
+    var n = 0;
+    spans.forEach(function (sp) {
+      if (sp.e > pos && sp.s < end && sp.e > sp.s) {
+        sp.el.classList.add('sent-hl');
+        n++;
+      }
+    });
+    return n;
+  }
+
+  /** 绑定句子卡片里的三合一按钮 */
+  function bindSent3in1() {
+    var card = el.scard;
+    if (!card || card.__s3bound) return;
+    card.__s3bound = true;
+
+    card.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-s3]') : null;
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      var txt = card.getAttribute('data-sent') || '';
+      if (!txt) return;
+      var act = b.getAttribute('data-s3');
+      var all = loadSentNotes();
+      var k = sentNoteKey(txt);
+      var cur = all[k] || {};
+
+      if (act === 'hl') {
+        cur.hl = !cur.hl;
+        all[k] = cur;
+        saveSentNotes(all);
+        var n = markSentenceInPassage(txt, cur.hl);
+        b.textContent = cur.hl ? '✓ 原文已高亮' : '高亮原文';
+        b.className = 'btn ' + (cur.hl ? '' : 'ghost') + ' sm';
+        b.setAttribute('aria-pressed', cur.hl ? 'true' : 'false');
+        toast(cur.hl ? '已在原文中高亮（' + n + ' 个词）' : '已取消高亮');
+      } else if (act === 'save') {
+        var ta = card.querySelector('[data-s3-note]');
+        var v = ta ? ta.value.trim() : '';
+        if (!v) { toast('笔记不能为空'); return; }
+        cur.note = v;
+        cur.at = Date.now();
+        all[k] = cur;
+        if (saveSentNotes(all)) {
+          toast('笔记已保存');
+          // 有笔记时自动高亮，方便回看
+          if (!cur.hl) {
+            cur.hl = true;
+            all[k] = cur;
+            saveSentNotes(all);
+            markSentenceInPassage(txt, true);
+          }
+        } else {
+          toast('保存失败');
+        }
+      } else if (act === 'del') {
+        delete cur.note;
+        all[k] = cur;
+        saveSentNotes(all);
+        var ta2 = card.querySelector('[data-s3-note]');
+        if (ta2) ta2.value = '';
+        toast('笔记已删除');
+      }
+    });
+  }
+
+  /* ================================================================== *
+   * 点词释义：从全部义项里挑出「本句中的意思」
+   *   纯规则判断，不依赖 AI：
+   *     1. 释义里出现句中的搭配词 → 加分
+   *     2. 词性与句中位置吻合       → 加分
+   *     3. 常见义项（第一条）兜底
+   * ================================================================== */
+  function pickSenseForContext(word, entry, sentence) {
+    if (!entry || !entry.defs || !entry.defs.length) return null;
+    var defs = entry.defs;
+    if (defs.length === 1) return { idx: 0, def: defs[0], score: 1, reason: '唯一义项' };
+
+    var sent = String(sentence || '').toLowerCase();
+    var w = String(word || '').toLowerCase();
+    var best = 0, bestScore = -1e9, bestReason = '';
+
+    for (var i = 0; i < defs.length; i++) {
+      var d = String(defs[i] || '');
+      var score = 0;
+      var reasons = [];
+
+      // 基础分：越靠前越常见
+      score += (defs.length - i) * 2;
+
+      // 释义里的关键词（中文，直接看是否出现在释义里）
+      // 用句中若干实词去匹配释义中的字，命中越多越贴合
+      var tokens = sent.split(/[^a-z']+/).filter(function (t) { return t.length >= 3 && t !== w; });
+      var hit = 0;
+      tokens.forEach(function (t) {
+        // 释义里如果含这个英文词（有些释义会带英文）
+        if (d.toLowerCase().indexOf(t) >= 0) hit += 2;
+      });
+      // 中文关键词命中：把释义里的中文片段与句中出现的英文固定搭配对照
+      var pairRules = [
+        [/\bpolicy\b|\bpolicies\b/, /政策|方针|保险单/],
+        [/\bmatter\b/, /要紧|有关系|物质|事情/],
+        [/\bmean\b|\bmeans\b/, /意味着|意思是|手段|方式/],
+        [/\bright\b/, /正确|右边|权利|恰当的/],
+        [/\bleft\b/, /左边|留下|剩下的/],
+        [/\bcharge\b/, /收费|指控|负责|充电/],
+        [/\baccount\b/, /账户|解释|占比|认为/],
+        [/\bbook\b/, /书|预订/],
+        [/\bfigure\b/, /数字|人物|认为|身材/],
+        [/\bissue\b/, /问题|发行|期号/],
+        [/\bfirm\b/, /公司|坚定的/],
+        [/\bplant\b/, /植物|工厂|种植/],
+        [/\baddress\b/, /地址|演讲|解决/],
+        [/\bcourse\b/, /课程|过程|路线/],
+        [/\bcapital\b/, /首都|资本|大写/]
+      ];
+      pairRules.forEach(function (r) {
+        if (r[0].test(sent) && r[1].test(d)) { score += 6; reasons.push('搭配吻合'); }
+      });
+
+      if (hit > 0) { score += hit; reasons.push('句中用词相关'); }
+
+      // 词性吻合：句中它前面是否有冠词/形容词（名词），或前面有 be 动词（形容词）
+      if (entry.pos) {
+        var pos = String(entry.pos);
+        if (/n\./.test(pos) && /\b(the|a|an|this|that|these|those|his|her|its|their|our|your)\s+\w*\s*$/.test(sent.slice(0, sent.indexOf(w) >= 0 ? sent.indexOf(w) : 0))) {
+          score += 3; reasons.push('句中作名词');
+        }
+        if (/adj\./.test(pos) && /\b(is|are|was|were|be|been|very|more|most|so|quite)\s*\w*\s*$/.test(sent.slice(0, sent.indexOf(w) >= 0 ? sent.indexOf(w) : 0))) {
+          score += 3; reasons.push('句中作形容词');
+        }
+        if (/v\./.test(pos) && /\b(to|will|can|could|should|would|may|might|must|did|does|do|has|have|had)\s*$/.test(sent.slice(0, sent.indexOf(w) >= 0 ? sent.indexOf(w) : 0))) {
+          score += 3; reasons.push('句中作动词');
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+        bestReason = reasons.length ? reasons.join('、') : '按常用程度判断';
+      }
+    }
+    return { idx: best, def: defs[best], score: bestScore, reason: bestReason };
+  }
+
+  /* ================================================================== *
+   * 答案提示（两级）
+   *   一级：从解析【定位】取原文句 → 在材料里高亮，并在题目下方显示提示
+   *   二级：把正确项与一个干扰项圈出来，让用户二选一
+   * ================================================================== */
+  var hintState = {};        // { qid: { level: 1|2, keep: [字母], drop: [字母] } }
+
+  /** 从解析文本里取【定位】内容 */
+  function extractLocate(q) {
+    var ex = (q && q.explanation) || '';
+    var m = ex.match(/【定位】([\s\S]*?)(?=【|$)/);
+    if (!m) return '';
+    return m[1].replace(/\s+/g, ' ').trim();
+  }
+
+  /** 从解析里取【答案】后跟着的英文原句 */
+  function extractAnswerSentence(q) {
+    var ex = (q && q.explanation) || '';
+    var m = ex.match(/【答案】[\s\S]*?[（(][^)）]*[)）]\s*([A-Z][\s\S]{10,}?)(?=【|$)/);
+    if (m) return m[1].replace(/\s+/g, ' ').trim();
+    return '';
+  }
+
+  /** 取干扰项：普通选择题按选项长度找最像的；段落匹配按可用字母挑 */
+  function pickDistractor(q) {
+    var ans = String(q.answer || '').trim().toUpperCase();
+    if (!ans) return null;
+
+    // 1. 普通选择题：从 options 里挑一个最像的
+    var opts = q.options || [];
+    if (opts.length >= 2) {
+      var ansIdx = ans.charCodeAt(0) - 65;
+      if (ansIdx >= 0 && ansIdx < opts.length) {
+        var best = -1, bestScore = 1e9;
+        for (var i = 0; i < opts.length; i++) {
+          if (i === ansIdx) continue;
+          var score = Math.abs((opts[i] || '').length - (opts[ansIdx] || '').length);
+          if (score < bestScore) { bestScore = score; best = i; }
+        }
+        if (best >= 0) {
+          return { keep: ans, drop: String.fromCharCode(65 + best), dropIdx: best };
+        }
+      }
+    }
+
+    // 2. 段落匹配 / 无 options 的题：按正确答案字母就近取一个
+    if (/^[A-O]$/.test(ans)) {
+      var ci = ans.charCodeAt(0) - 65;
+      var cand = ci + 1 <= 14 ? ci + 1 : ci - 1;
+      if (cand >= 0) {
+        return { keep: ans, drop: String.fromCharCode(65 + cand), dropIdx: cand };
+      }
+    }
+    return null;
+  }
+
+  /** 在材料里高亮某段文字 */
+  function highlightText(passageScope, needle, cls) {
+    if (!needle) return 0;
+    var learn = passageScope.querySelector('.learnable');
+    if (!learn) return 0;
+
+    // 清掉旧的高亮
+    Array.prototype.forEach.call(learn.querySelectorAll('.' + cls), function (n) {
+      n.classList.remove(cls);
+    });
+
+    var words = learn.querySelectorAll('.w, .w-mini');
+    if (!words.length) return 0;
+
+    function letters(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+    var bare = '';
+    var spans = [];
+    Array.prototype.forEach.call(words, function (w) {
+      var t = letters(w.textContent);
+      spans.push({ s: bare.length, e: bare.length + t.length, el: w });
+      bare += t;
+    });
+
+    var target = letters(needle);
+    if (target.length < 4) return 0;
+    var pos = bare.indexOf(target);
+    if (pos < 0) {
+      // 退化：用前 30 个字母找
+      var head = target.slice(0, 30);
+      pos = bare.indexOf(head);
+      if (pos < 0) return 0;
+      target = head;
+    }
+    var end = pos + target.length;
+    var n = 0;
+    spans.forEach(function (sp) {
+      if (sp.e > pos && sp.s < end && sp.e > sp.s) {
+        sp.el.classList.add(cls);
+        n++;
+      }
+    });
+    return n;
+  }
+
+  /** 渲染提示区（在题目下方） */
+  function renderHintBox(q) {
+    if (!q) return '';
+    var h = hintState[q.id] || {};
+    var lvl = h.level || 0;
+    if (!lvl) return '';
+
+    var out = '<div class="hint-box" data-hint-for="' + esc(q.id) + '">';
+
+    if (lvl === 1) {
+      out += '<div class="hint-row"><span class="hint-tag lv1">一级 · 答案范围</span>'
+        + '<span class="hint-text">原文中相关句子已高亮，先回原文读一遍</span></div>';
+    } else if (lvl === 2) {
+      var d = pickDistractor(q);
+      out += '<div class="hint-row"><span class="hint-tag lv2">二级 · 二选一</span>'
+        + '<span class="hint-text">答案就在 '
+        + '<b>' + esc(d ? d.keep : q.answer) + '</b> 和 <b>' + esc(d ? d.drop : '?') + '</b> 之间，再想想</span></div>';
+    }
+
+    out += '<div class="hint-actions">';
+    if (lvl === 1) {
+      out += '<button type="button" class="hint-btn" data-hint-act="next">再看一步 →</button>';
+    }
+    out += '<button type="button" class="hint-btn ghost" data-hint-act="off">关掉提示</button>';
+    out += '</div></div>';
+    return out;
+  }
+
+  /** 应用提示效果 */
+  function applyHint(q) {
+    if (!q) return;
+    var h = hintState[q.id] || {};
+    var scope = el.passage;
+    if (!scope) return;
+
+    // 清掉旧标记
+    Array.prototype.forEach.call(document.querySelectorAll('.hint-hl, .hint-opt-keep, .hint-opt-drop'), function (n) {
+      n.classList.remove('hint-hl', 'hint-opt-keep', 'hint-opt-drop');
+    });
+
+    if (!h.level) {
+      // 关闭时清掉原文里的高亮
+      Array.prototype.forEach.call(document.querySelectorAll('.learnable .hint-hl'), function (n) {
+        n.classList.remove('hint-hl');
+      });
+      return;
+    }
+
+    // 一级：高亮定位句
+    if (h.level >= 1) {
+      var loc = extractLocate(q) || extractAnswerSentence(q);
+      if (loc) highlightText(scope, loc, 'hint-hl');
+    }
+
+    // 二级：圈出两个选项
+    if (h.level >= 2) {
+      var d = pickDistractor(q);
+      if (d) {
+        var opts = document.querySelectorAll('.opt-btn[data-v]');
+        Array.prototype.forEach.call(opts, function (b) {
+          var L = String(b.getAttribute('data-v') || '').trim().toUpperCase();
+          if (L === d.keep) b.classList.add('hint-opt-keep');
+          else if (L === d.drop) b.classList.add('hint-opt-drop');
+        });
+      }
+    }
+  }
+
+  /** 点「提示」按钮 */
+  function toggleHint(q) {
+    if (!q) return;
+    var h = hintState[q.id] || { level: 0 };
+    if (h.level >= 2) {
+      h.level = 1;      // 已到二级，再点回到一级
+    } else {
+      h.level = (h.level || 0) + 1;
+    }
+    hintState[q.id] = h;
+    // 重绘题目区（按钮状态 + 提示区都要更新）
+    try {
+      if (el.qbox) el.qbox.innerHTML = questionBoxHTML(currentPaper(), q);
+    } catch (e) { }
+    applyHint(q);
+    var msg = h.level === 1 ? '已圈出答案范围，原文里有高亮' : '已排除两个选项，答案在这两个里';
+    toast(msg);
+  }
+
+  /** 重绘提示区 + 应用效果 */
+  function rerenderHint(q) {
+    if (!q) return;
+    var paper = currentPaper();
+    try {
+      if (el.qbox && paper) el.qbox.innerHTML = questionBoxHTML(paper, q);
+    } catch (e) { }
+    applyHint(q);
+  }
+
+  /* ================================================================== *
+   * 同屏作答：原文与题目左右分栏
+   *   - 有材料时才启用分栏，没材料用单栏
+   *   - 窄屏（<900px）自动回退单栏
+   *   - 分隔条可拖动调整比例，比例存本地
+   * ================================================================== */
+  var K_SPLIT = 'cet_split_v1';
+  var splitRatio = 0.52;      // 左侧占比
+
+  function loadSplitRatio() {
+    try {
+      var v = parseFloat(localStorage.getItem(K_SPLIT));
+      if (v >= 0.28 && v <= 0.78) splitRatio = v;
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function saveSplitRatio() {
+    try { localStorage.setItem(K_SPLIT, String(splitRatio.toFixed(3))); } catch (e) { }
+  }
+
+  /** 判断当前是否应该分栏 */
+  function useSplit() {
+    if (!ses) return false;
+    if (window.innerWidth < 900) return false;
+    var pg = currentPaper() ? (currentPaper().passages || {})[currentPaper().questions[ses.idx] && currentPaper().questions[ses.idx].passageId] : null;
+    // 有 passage 内容才分栏
+    if (!pg) return false;
+    return !!(pg.text || pg.transcript || pg.audio);
+  }
+
+  /** 把 el.passageBox / el.qBox 指向当前生效的容器 */
+  function syncSplitTargets() {
+    var split = document.getElementById('exSplit');
+    var single = document.getElementById('exSingle');
+    if (!split || !single) return;
+
+    var on = useSplit();
+    split.hidden = !on;
+    single.hidden = on;
+
+    var changed = false;
+    if (on) {
+      if (el.passage !== document.getElementById('passageBox')) changed = true;
+      el.passage = document.getElementById('passageBox');
+      el.qbox = document.getElementById('qBox');
+      applySplitRatio();
+    } else {
+      if (el.passage !== document.getElementById('passageBoxSingle')) changed = true;
+      el.passage = document.getElementById('passageBoxSingle');
+      el.qbox = document.getElementById('qBoxSingle');
+    }
+    return changed;
+  }
+
+  function applySplitRatio() {
+    var left = document.getElementById('exLeft');
+    var right = document.getElementById('exRight');
+    if (!left || !right) return;
+    left.style.flex = '0 0 ' + (splitRatio * 100).toFixed(2) + '%';
+    right.style.flex = '1 1 auto';
+  }
+
+  /** 绑定分隔条拖动 */
+  function bindGutter() {
+    var g = document.getElementById('exGutter');
+    var card = document.getElementById('exCard');
+    if (!g || !card || g.__bound) return;
+    g.__bound = true;
+
+    var dragging = false;
+
+    g.addEventListener('mousedown', function (e) {
+      dragging = true;
+      e.preventDefault();
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!dragging) return;
+      var r = document.getElementById('exSplit').getBoundingClientRect();
+      var pct = (e.clientX - r.left) / r.width;
+      pct = Math.min(0.78, Math.max(0.28, pct));
+      splitRatio = pct;
+      applySplitRatio();
+    });
+    document.addEventListener('mouseup', function () {
+      if (!dragging) return;
+      dragging = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      saveSplitRatio();
+    });
+  }
+
+  /** 窗口尺寸变化时重算 */
+  function onResizeSplit() {
+    if (!ses) return;
+    var wasOn = document.getElementById('exSplit') && !document.getElementById('exSplit').hidden;
+    var nowOn = useSplit();
+    if (wasOn !== nowOn) {
+      syncSplitTargets();
+      try { renderExam(); } catch (e) { }
+    }
+  }
+
   /* ================================================================== *
    * 学习记录面板（右侧）
    *   tab: 本篇记录 / 逐题解析 / 解题思路 / 语法专题
@@ -3673,6 +4354,9 @@
     h += '<div class="sp-body">';
 
     if (sideState.tab === 'rec') {
+      // 题数回顾
+      h += '<div class="sp-sec"><div class="sp-sec-t">题数回顾</div>' + reviewHTML(paper.id) + '</div>';
+
       h += '<div class="sp-sec"><div class="sp-sec-t">答题记录</div>';
       if (last) {
         h += '<div class="sp-row"><span>上次练习</span><b>' + (last.correct != null ? last.correct + '/' + last.total + ' 正确' : '已完成') + '</b></div>';
@@ -3685,6 +4369,7 @@
       h += '<div class="sp-sec"><div class="sp-sec-t">学习记录</div>';
       h += '<button type="button" class="sp-link" data-sp-act="fav">收藏 <em>' + st.favN + '</em></button>';
       h += '<button type="button" class="sp-link" data-sp-act="wrong">错题 <em>' + st.wrongN + '</em></button>';
+      h += '<button type="button" class="sp-link" data-sp-act="clearwrong">错题清零 <em>清已掌握</em></button>';
       h += '<button type="button" class="sp-link" data-sp-act="note">笔记 <em>' + st.noteN + '</em></button>';
       h += '<button type="button" class="sp-link" data-sp-act="trace">足迹 <em>当前</em></button>';
       h += '</div>';
@@ -3774,6 +4459,9 @@
           if (paper) toggleFav(paper.questions[ses.idx]);
         } else if (a === 'wrong') {
           showView('wrong');
+        } else if (a === 'clearwrong') {
+          clearMasteredWrong(currentPaper() ? currentPaper().id : '');
+          renderSidePanel();
         } else if (a === 'note') {
           var anchor = document.querySelector('#markCard');
           if (anchor) anchor.scrollIntoView({ block: 'center' });
@@ -3864,6 +4552,11 @@
     h += '<span class="q-no">' + displayNo(q, ses.idx) + '</span>';
     h += '<span class="tbadge ' + gcls + '">' + esc(info.label) + '</span>';
     h += '<span class="q-score">' + fmtScore(X.fullScore(q, paper.level)) + ' 分</span>';
+    if (info.choice && !revealed) {
+      var _lv = (hintState[q.id] || {}).level || 0;
+      h += '<button type="button" class="hint-toggle' + (_lv ? ' on' : '') + '" data-hint-toggle="' + esc(q.id) + '">'
+        + '<span class="ht-ico">?</span>提示' + (_lv ? '<em>L' + _lv + '</em>' : '') + '</button>';
+    }
     h += '</div>';
 
     if (info.choice) {
@@ -3888,6 +4581,11 @@
         h += '<div class="olist" role="group" aria-label="选项">' + (q.options || []).map(function (o, i) {
           return optBtnHTML('opt', String.fromCharCode(65 + i), o, picked, q.answer, revealed);
         }).join('') + '</div>';
+      }
+
+      // 提示区：所有选择题类型都挂（选择/词库/段落匹配）
+      if (!revealed) {
+        h += '<div data-hint-holder>' + renderHintBox(q) + '</div>';
       }
 
       if (revealed) h += feedbackHTML(paper, q, picked);
@@ -4144,7 +4842,7 @@
     };
 
     ses = null;
-    clearSession();
+    if (!wasWrong && !wasSpecial) clearSession();
     renderResult();
     showView('result');
     if (auto) toast('考试时间到，已自动交卷');
@@ -4370,42 +5068,40 @@
   /* ================================================================== *
    * 事件绑定
    * ================================================================== */
+  el.start.addEventListener('change', function (e) {
+    var key = e.target.dataset.paperFilter;
+    if (!key) return;
+    var value = e.target.value;
+    if (key === 'level') {
+      ui.startLevel = value;
+      ui.startYear = 'ALL';
+      ui.startSession = 'ALL';
+    } else if (key === 'year') {
+      ui.startYear = value;
+      ui.startSession = 'ALL';
+    } else {
+      ui.startSession = value;
+    }
+    renderStart();
+    el.start.querySelector('[data-paper-filter="' + key + '"]').focus();
+  });
+
   el.start.addEventListener('click', function (e) {
-    // 重置筛选
-    var reset = e.target.closest ? e.target.closest('[data-resetfilter]') : null;
-    if (reset) {
-      e.preventDefault();
-      ui.startLevel = 'ALL'; ui.startYear = 'ALL'; ui.startSession = 'ALL';
-      renderStart();
-      return;
-    }
-    // 级别
-    var chip = e.target.closest ? e.target.closest('.chip[data-level]') : null;
-    if (chip) {
-      ui.startLevel = chip.getAttribute('data-level');
-      ui.startYear = 'ALL'; ui.startSession = 'ALL';   // 换级别时重置下级
-      renderStart();
-      return;
-    }
-    // 年份
-    var yc = e.target.closest ? e.target.closest('.chip[data-year]') : null;
-    if (yc) {
-      ui.startYear = yc.getAttribute('data-year');
-      ui.startSession = 'ALL';                          // 换年份时重置场次
-      renderStart();
-      return;
-    }
-    // 场次
-    var sc = e.target.closest ? e.target.closest('.chip[data-session]') : null;
-    if (sc) {
-      ui.startSession = sc.getAttribute('data-session');
-      renderStart();
-      return;
-    }
     var go = e.target.closest ? e.target.closest('[data-act="go"]') : null;
     if (!go) return;
     var p = findPaper(go.getAttribute('data-id'));
-    if (p) startSession(p, go.getAttribute('data-mode'));
+    if (!p) return;
+    var mode = go.getAttribute('data-mode');
+    var saved = loadSession();
+    if (mode !== 'analysis' && saved && findPaper(saved.p)) {
+      if (saved.p === p.id && saved.mode === mode) {
+        ses = saved;
+        resumeSession();
+        return;
+      }
+      if (!window.confirm('开始新的答题会替换上次的进度。继续吗？')) return;
+    }
+    startSession(p, mode);
   });
 
   /* ---------------- 顶部导航：错题重练 / 生词本 ---------------- */
@@ -4442,7 +5138,8 @@
       var key = t.getAttribute('data-key');
 
       if (act === 'backStart') { goStart(); return; }
-      if (act === 'clearWrong') {
+      if (act === 'clearMastered') { clearMasteredWrong(''); return; }
+    if (act === 'clearWrong') {
         if (!window.confirm('确定清空全部错题？此操作不可撤销。')) return;
         rec.wrong = {}; saveRecords();
         wrongQ = {}; saveWrongQ();
@@ -4560,6 +5257,31 @@
       return;
     }
 
+    // 答案提示
+    var ht = e.target.closest ? e.target.closest('[data-hint-toggle]') : null;
+    if (ht) {
+      e.preventDefault(); e.stopPropagation();
+      var p2 = currentPaper();
+      if (p2) toggleHint(p2.questions[ses.idx]);
+      return;
+    }
+    var ha = e.target.closest ? e.target.closest('[data-hint-act]') : null;
+    if (ha) {
+      e.preventDefault(); e.stopPropagation();
+      var p3 = currentPaper();
+      if (!p3) return;
+      var q3 = p3.questions[ses.idx];
+      var kind = ha.getAttribute('data-hint-act');
+      if (kind === 'off') {
+        hintState[q3.id] = { level: 0 };
+        rerenderHint(q3);
+        toast('已关闭提示');
+      } else if (kind === 'next') {
+        toggleHint(q3);
+      }
+      return;
+    }
+
     var t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t || !ses) return;
     var act = t.getAttribute('data-act');
@@ -4584,7 +5306,7 @@
     else if (act === 'backStart') exitAnalysis();
   });
 
-  el.qbox.addEventListener('input', function (e) {
+  el.exam.addEventListener('input', function (e) {
     if (!e.target || e.target.id !== 'subText' || !ses) return;
     var paper = currentPaper();
     if (!paper) return;
@@ -4637,6 +5359,7 @@
 
   /* ------------------------------ 启动 ------------------------------ */
   function boot() {
+    try { loadSplitRatio(); bindGutter(); window.addEventListener('resize', onResizeSplit); } catch (e) { }
     // 带 mk 参数进来 → 定位到标记
     setTimeout(function () { try { applyJumpIfAny(); } catch (e) { } }, 900);
 
@@ -4672,13 +5395,14 @@
     if (pId && !paper) toast('没有找到这套试卷，可能已在题库中删除');
     // 解析位置优先：它只在解析模式进行中存在，且不会覆盖未完成的练习会话
     var pos = loadAnaPos();
-    if (pos) {
+    if (pos && !gp) {
       var ap = findPaper(pos.p);
       if (ap) { startSession(ap, 'analysis', pos.idx); toast('已恢复上次的解析进度'); return; }
       clearAnaPos();
     }
-    if (ses && currentPaper()) { resumeSession(); return; }
-    if (ses) discardSession();
+    if (!gp && ses && currentPaper()) { resumeSession(); return; }
+    if (gp) ses = null;
+    else if (ses) discardSession();
 
     if (gp === 'special') { renderSpecial(); showView('special'); return; }
     if (gp === 'wrong') {
