@@ -22,6 +22,15 @@
       return this.PUBLIC_BASE + '/data/bank.json';
     },
 
+    // 轻量索引（首页专用，约 16KB）
+    // 首页只需要套数 / 标题，不需要 17MB 的完整题库
+    get metaUrl() {
+      var h = location.hostname;
+      var isLocal = (h === '127.0.0.1' || h === 'localhost' || h === '0.0.0.0' || h === '');
+      if (isLocal) return 'data/bank-meta.json';
+      return this.PUBLIC_BASE + '/data/bank-meta.json';
+    },
+
     // 音频基础地址（bank.json 里已经是完整 URL，这里备用）
     get audioBase() {
       return this.PUBLIC_BASE + '/audio/';
