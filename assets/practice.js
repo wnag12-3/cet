@@ -4291,6 +4291,14 @@
   var splitRatio = 0.52;      // 左侧占比
 
   function loadSplitRatio() {
+    // 按视口宽度选默认比例，兼顾手机/平板/桌面：
+    //   < 860    iPad 竖屏等窄平板      → 58%
+    //   860-1200 小新 Pad Pro 13 等     → 60%（原文更宽好读）
+    //   > 1200   桌面                   → 52%（均衡）
+    var w = window.innerWidth || 1200;
+    if (w < 860) splitRatio = 0.52;        // 窄平板：右侧要留够 300px+
+    else if (w < 1200) splitRatio = 0.60;  // 小新 Pad Pro 13 等
+    else splitRatio = 0.52;                // 桌面
     try {
       var v = parseFloat(localStorage.getItem(K_SPLIT));
       if (v >= 0.28 && v <= 0.78) splitRatio = v;
@@ -4304,7 +4312,8 @@
   /** 判断当前是否应该分栏 */
   function useSplit() {
     if (!ses) return false;
-    if (window.innerWidth < 900) return false;
+    // 手机(<720) 单栏；平板竖屏 768 起也分栏
+    if (window.innerWidth < 720) return false;
     var pg = currentPaper() ? (currentPaper().passages || {})[currentPaper().questions[ses.idx] && currentPaper().questions[ses.idx].passageId] : null;
     // 有 passage 内容才分栏
     if (!pg) return false;
@@ -4362,7 +4371,11 @@
       if (!dragging) return;
       var r = document.getElementById('exSplit').getBoundingClientRect();
       var pct = (e.clientX - r.left) / r.width;
-      pct = Math.min(0.78, Math.max(0.28, pct));
+      // 下限：右侧至少 320px；上限：左侧至少 300px
+      var lo = Math.max(0.30, 1 - (r.width - 340) / r.width);
+      var hi = Math.min(0.80, 1 - 300 / r.width);
+      if (hi <= lo) { lo = 0.40; hi = 0.64; }
+      pct = Math.min(hi, Math.max(lo, pct));
       splitRatio = pct;
       applySplitRatio();
     });
