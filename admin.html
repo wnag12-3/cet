@@ -162,6 +162,8 @@
     站点共享题库 <code>data/bank.json</code> 由构建脚本生成，首页与刷题页自动读取；本机导入的题库只存在这台浏览器。
   </footer>
 </main>
+<button type="button" id="cetInkFab" class="cet-ink-fab" aria-label="批注模式" title="批注模式">✎</button>
+
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -347,5 +349,6 @@
   if (autoUnlock) unlock();
 })();
 </script>
+<script src="assets/ink.js?v=1"></script>
 </body>
 </html>
