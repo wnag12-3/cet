@@ -49,7 +49,7 @@
 #examView .ex-single[hidden] { display: none !important; }
 #examView #exSplit .ex-right #qBox > div:first-child { margin-top: 0; }
 
-@media (max-width: 900px) {
+@media (max-width: 719px) {
   #examView #exSplit.ex-split { display: none !important; }
   #examView .ex-single { display: block !important; }
 }
@@ -231,3 +231,157 @@
 }
 #transcript.mask-blocking .tx.learnable .mask-sent:hover { background: rgba(20, 40, 33, .18); }
 .tx .mask-sent.revealed { background: rgba(14, 107, 91, .05); border-radius: 3px; }
+
+
+/* ================================================================== *
+ * PADPRO13 小新 Pad Pro 13 专项优化
+ *   物理 2932×1920，缩放后视口约 976–1180px，比例 3:2
+ *   特点：屏幕大但浏览器逻辑宽度中等，容易左右留白过多
+ * ================================================================== */
+
+/* ---- 主区间：960–1200px ---- */
+@media (min-width: 960px) and (max-width: 1200px) {
+  /* 内容区用满，减少两侧留白（原 wrap 上限 1112px 会浪费） */
+  .study-ui .wrap,
+  .wrap {
+    max-width: 100%;
+    padding-inline: 22px;
+  }
+
+  /* 分栏：原文更宽，题目紧一些但够用 */
+  #examView #exSplit {
+    gap: 0;
+  }
+  #examView #exSplit .ex-left {
+    min-width: 0;
+    padding-right: 16px;
+  }
+  #examView #exSplit .ex-right {
+    min-width: 320px;
+    padding-left: 16px;
+  }
+
+  /* 13 寸高 PPI：正文略放大更耐看 */
+  #examView #exSplit .ex-left .tx,
+  #examView #exSplit .ex-left .para-body {
+    font-size: 15px;
+    line-height: 1.85;
+  }
+  #examView #exSplit .ex-right .q-stem {
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  #examView #exSplit .ex-right .opt-btn {
+    min-height: 48px;
+    font-size: 14px;
+  }
+
+  /* 段落标记留白刚好 */
+  .para-row { gap: 9px; }
+  .para-tag { min-width: 21px; font-size: 10.5px; }
+
+  /* 顶栏不要太高，13 寸竖向空间宝贵 */
+  .study-nav .study-nav-inner { min-height: 54px; }
+  .study-nav nav { gap: 0 20px; }
+
+  /* 练习顶栏（题号/按钮）紧凑些 */
+  #examBar .ex-count { font-size: 13px; }
+
+  /* 卡片内边距适度 */
+  .ex-card { padding: 16px 18px 18px; }
+}
+
+/* ---- 更宽的 1200–1400（不缩放或 200% 缩放）---- */
+@media (min-width: 1200px) and (max-width: 1400px) {
+  .study-ui .wrap,
+  .wrap {
+    max-width: 1280px;
+    padding-inline: 26px;
+  }
+  #examView #exSplit .ex-left .tx,
+  #examView #exSplit .ex-left .para-body {
+    font-size: 15.5px;
+    line-height: 1.9;
+  }
+}
+
+/* ---- 触摸设备通用增强（平板用手指点）---- */
+@media (pointer: coarse) {
+  /* 划词工具条按钮加大 */
+  .sel-bar .sb-btn {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  /* 选项按钮加大 */
+  .opt-btn {
+    min-height: 48px;
+  }
+  /* 答题卡页码格子加大 */
+  .sheet-grid button,
+  .sheet-grid .sq {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  /* 导航链接可点区域 */
+  .study-nav nav a {
+    padding: 12px 0;
+  }
+  /* 提示按钮 */
+  .hint-toggle {
+    padding: 6px 12px 6px 10px;
+    font-size: 12.5px;
+  }
+  .rp-btn {
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+  .seg-chip {
+    padding: 7px 12px;
+  }
+}
+
+/* ---- 横屏平板：限制单屏高度利用率 ---- */
+@media (min-width: 960px) and (max-width: 1400px) and (orientation: landscape) {
+  #examView #exSplit .ex-left,
+  #examView #exSplit .ex-right {
+    max-height: calc(100vh - 190px);
+  }
+}
+
+
+/* ================================================================== *
+ * NARROWTAB 窄平板（720–880：iPad 竖屏 768 / 安卓小板）
+ *   屏幕窄，分栏后两侧都要保住可读宽度
+ * ================================================================== */
+@media (min-width: 720px) and (max-width: 880px) {
+  #examView #exSplit .ex-left {
+    min-width: 0;
+    padding-right: 10px;
+  }
+  #examView #exSplit .ex-right {
+    min-width: 268px;
+    padding-left: 10px;
+  }
+  #examView #exSplit .ex-gutter {
+    flex: 0 0 6px;
+  }
+  /* 窄屏正文略收，保证左侧一屏能看到 3-4 行 */
+  #examView #exSplit .ex-left .tx,
+  #examView #exSplit .ex-left .para-body {
+    font-size: 14px;
+    line-height: 1.74;
+  }
+  /* 右侧选项压缩内边距 */
+  #examView #exSplit .ex-right .opt-btn {
+    font-size: 13.5px;
+    padding: 10px 11px;
+    min-height: 44px;
+  }
+  #examView #exSplit .ex-right .q-stem {
+    font-size: 14px;
+  }
+  /* 段落标记更窄 */
+  .para-tag { min-width: 17px; font-size: 9.5px; }
+  .para-row { gap: 6px; }
+}
