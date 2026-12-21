@@ -1,39 +1,50 @@
 /* ==================================================================
  * 部署配置
  *
- * 本地开发：文件不存在也没关系，页面自动用本地相对路径。
- * 线上部署：把 data/bank.json 指向 R2 的公开地址。
+ * 分工原则：
+ *   GitHub Pages  → 网页、小 JSON（题库索引/时间戳/词库）
+ *   R2            → 只放大文件（17MB 题库、862MB 音频）
  *
- * 换 R2 域名或换托管时，只需要改这里的 PUBLIC_BASE。
+ * GitHub Pages 有 CDN 且延迟低，小文件比 R2 快；
+ * R2 更适合大文件和音频这类流量型资源。
  * ================================================================== */
 (function () {
   'use strict';
 
+  var R2_BASE = 'https://pub-bd72df2ad7f64b46ba95089231994156.r2.dev';
+
+  function isLocal() {
+    var h = location.hostname;
+    return (h === '127.0.0.1' || h === 'localhost' || h === '0.0.0.0' || h === '');
+  }
+
   window.CET_DEPLOY = {
-    // R2 公开访问地址（结尾不要加斜杠）
-    PUBLIC_BASE: 'https://pub-bd72df2ad7f64b46ba95089231994156.r2.dev',
+    // R2 公开地址（大文件用）
+    PUBLIC_BASE: R2_BASE,
 
-    // 题库地址：线上用 R2，本地开发自动回退到 data/bank.json
+    // 完整题库（17MB，只在练习页需要）
     get bankUrl() {
-      // 本地 http://127.0.0.1 / localhost 时走本地文件，方便调试
-      var h = location.hostname;
-      var isLocal = (h === '127.0.0.1' || h === 'localhost' || h === '0.0.0.0' || h === '');
-      if (isLocal) return 'data/bank.json';
-      return this.PUBLIC_BASE + '/data/bank.json';
+      return isLocal() ? 'data/bank.json' : R2_BASE + '/data/bank.json';
     },
 
-    // 轻量索引（首页专用，约 16KB）
-    // 首页只需要套数 / 标题，不需要 17MB 的完整题库
+    // 轻量索引（16KB，首页专用）：走 GitHub Pages，同源最快
     get metaUrl() {
-      var h = location.hostname;
-      var isLocal = (h === '127.0.0.1' || h === 'localhost' || h === '0.0.0.0' || h === '');
-      if (isLocal) return 'data/bank-meta.json';
-      return this.PUBLIC_BASE + '/data/bank-meta.json';
+      return isLocal() ? 'data/bank-meta.json' : 'data/bank-meta.json';
     },
 
-    // 音频基础地址（bank.json 里已经是完整 URL，这里备用）
+    // 听力时间戳（113KB）
+    get timeUrl() {
+      return isLocal() ? 'data/listening-time.json' : 'data/listening-time.json';
+    },
+
+    // 词库（185KB）
+    get dictUrl() {
+      return isLocal() ? 'data/cet4-dict.json' : 'data/cet4-dict.json';
+    },
+
+    // 音频基础地址
     get audioBase() {
-      return this.PUBLIC_BASE + '/audio/';
+      return R2_BASE + '/audio/';
     }
   };
 })();
