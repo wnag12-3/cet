@@ -1508,7 +1508,40 @@
   }
 
   /* ------------------------------ 视图切换 ------------------------------ */
+
+  /* ================================================================== *
+   * 批注入口：非练习视图显示浮动按钮
+   * ================================================================== */
+  function ensureInkFab() {
+    var fab = document.getElementById('cetInkFab');
+    if (!fab) {
+      fab = document.createElement('button');
+      fab.type = 'button';
+      fab.id = 'cetInkFab';
+      fab.className = 'cet-ink-fab';
+      fab.setAttribute('aria-label', '批注模式');
+      fab.title = '批注模式';
+      fab.textContent = '✎';
+      document.body.appendChild(fab);
+      fab.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (window.CETInk) window.CETInk.toggle();
+      });
+    }
+    return fab;
+  }
+
+  /** 根据当前视图决定浮动按钮是否显示 */
+  function syncInkFab(view) {
+    var fab = ensureInkFab();
+    if (!fab) return;
+    // 练习视图有顶栏按钮，不用浮动；其他视图显示浮动
+    fab.hidden = (view === 'exam' || view === 'result');
+  }
+
   function showView(name) {
+    try { syncInkFab(name); } catch (e) { }
     el.start.hidden = name !== 'start';
     el.exam.hidden = name !== 'exam';
     el.result.hidden = name !== 'result';
@@ -2930,6 +2963,7 @@
     h += '<div class="ex-right">';
     if (ses.mode === 'mock') h += '<span class="ex-timer' + (left <= 300 ? ' low' : '') + '" id="timer">' + X.fmtTime(left) + '</span>';
     h += '<span class="ex-count">' + (ses.idx + 1) + ' / ' + n + '</span>';
+    h += '<button type="button" class="btn ghost sm" data-act="ink" aria-pressed="false">批注</button>';
     h += '<button type="button" class="btn ghost sm" data-act="side">本篇解析</button>';
     h += '<button type="button" class="btn ghost sm" data-act="sheet">' + (analysis ? '题目导航' : '答题卡') + '</button>';
     h += '</div></div>';
@@ -5445,6 +5479,7 @@
     else if (act === 'fold') toggleFold();
     else if (act === 'transcript') toggleTranscript();
     else if (act === 'side') toggleSidePanel();
+    else if (act === 'ink') { if (window.CETInk) window.CETInk.toggle(); }
     else if (act === 'mask') {
       var mb = document.querySelector('[data-act="mask"]');
       var nowOn = mb && mb.getAttribute('aria-pressed') === 'true';
