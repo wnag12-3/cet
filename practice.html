@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="assets/gate.js"></script>
+<script src="assets/gate.js?v=study1"></script>
 <script src="assets/icons.js?v=20261218220000"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,31 +10,21 @@
 <link rel="stylesheet" href="assets/styles.css?v=20261218220000">
 <link rel="stylesheet" href="assets/practice.css?v=20261218220000">
 <link rel="stylesheet" href="assets/newfeatures.css?v=20261218220000">
-  <link rel="stylesheet" href="assets/paper-ink.css?v=20261218220000">
+  <link rel="stylesheet" href="assets/study.css?v=1">
 </head>
-<body class="practice-page">
+<body class="practice-page study-ui">
 
-<header class="top slim">
-  <div class="wrap top-inner">
-    <div class="brand">
-      <span class="logo">CET</span>
-      <div>
-        <h1>四六级刷题</h1>
-        <p class="sub">练习模式 · 模拟考试 · 解析模式 · 免费本地使用</p>
-      </div>
-    </div>
-    <div class="top-right">
-      <span class="top-note">免费 · 本地存储 · 无需登录</span>
-      <a class="btn top-btn primary" href="#" data-goto="start">← 返回首页</a>
-      <nav class="top-links">
-        <a href="#" data-goto="special">专项练习</a>
-        <a href="#" data-goto="wrong">错题重练</a>
-        <a href="#" data-goto="vocab">生词本</a>
-        <a href="#" data-goto="data">备份恢复</a>
-        <a href="settings.html" id="topSettings">设置</a>
-        <a href="index.html">首页</a>
-      </nav>
-    </div>
+<header class="study-nav">
+  <div class="wrap study-nav-inner">
+    <a class="study-brand" href="index.html">四六级刷题</a>
+    <nav aria-label="主导航">
+      <a href="index.html">首页</a>
+      <a href="practice.html?goto=start" data-goto="start">真题</a>
+      <a href="practice.html?goto=special" data-goto="special">专项</a>
+      <a href="practice.html?goto=wrong" data-goto="wrong">错题本</a>
+      <a href="practice.html?goto=vocab" data-goto="vocab">生词本</a>
+      <a href="settings.html" id="topSettings">设置</a>
+    </nav>
   </div>
 </header>
 
@@ -51,10 +41,21 @@
 
   <section id="examView" hidden>
     <div id="examBar"></div>
-    <div class="ex-card">
-      <div id="passageBox" hidden></div>
-<aside id="sidePanel" class="side-panel" hidden></aside>
-      <div id="qBox"></div>
+    <div class="ex-card" id="exCard">
+      <div class="ex-split" id="exSplit" hidden>
+        <div class="ex-left" id="exLeft">
+          <div id="passageBox" hidden></div>
+        </div>
+        <div class="ex-gutter" id="exGutter" title="拖动调整宽度"></div>
+        <div class="ex-right" id="exRight">
+          <div id="qBox"></div>
+        </div>
+      </div>
+      <div class="ex-single" id="exSingle">
+        <div id="passageBoxSingle" hidden></div>
+        <div id="qBoxSingle"></div>
+      </div>
+      <aside id="sidePanel" class="side-panel" hidden></aside>
     </div>
     <div id="examNav" class="qnav"></div>
     <div id="sheetModal" class="modal" hidden></div>
@@ -62,10 +63,10 @@
 
   <section id="resultView" hidden></section>
 
-  <footer class="foot">
-    题库由本站统一提供，无需导入；你的做题记录、错题本、生词本只存在自己这台电脑的浏览器里，不会上传到任何服务器，换设备前请用「备份恢复」导出。<br>
-    刷新页面会自动续答；点「退出」才会放弃本次作答。解析模式不用作答，直接看答案与解析，不判分、不进错题本、不留做题记录。
-    <a href="docs/刷题与模考说明.md" target="_blank" rel="noopener">刷题、模考与解析说明</a>
+  <footer class="study-footer">
+    <span>学习记录保存在此浏览器</span>
+    <a href="practice.html?goto=data" data-goto="data">备份与恢复</a>
+    <span data-logout></span>
   </footer>
 </main>
 
@@ -81,6 +82,6 @@
 <script src="assets/exam.js?v=20261217232045"></script>
 <script src="assets/ai.js?v=20261217232045"></script>
 <script src="assets/sentence.js?v=20261217232045"></script>
-<script src="assets/practice.js?v=20261217232045"></script>
+<script src="assets/practice.js?v=study2"></script>
 </body>
 </html>
