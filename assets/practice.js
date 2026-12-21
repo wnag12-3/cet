@@ -3034,6 +3034,122 @@
   }
 
   /* 把英文正文包成可点单词；中文、标点、空格原样保留 */
+
+  /* ================================================================== *
+   * 原文分段
+   *   题库里部分材料的 text 没有换行，整段连成一片。
+   *   这里统一处理：拿不到换行就按句子边界自动分段。
+   * ================================================================== */
+
+  /** 把一段文本切成句子（保留句末标点） */
+  function splitSentences(text) {
+    var t = String(text || '');
+    if (!t) return [];
+    var out = [];
+    var buf = '';
+    for (var i = 0; i < t.length; i++) {
+      var ch = t[i];
+      buf += ch;
+      if (ch === '.' || ch === '?' || ch === '!') {
+        // 后面紧跟引号/括号也带上
+        while (i + 1 < t.length && /["')\]]/.test(t[i + 1])) {
+          buf += t[i + 1];
+          i++;
+        }
+        // 判断是否真的句子结束：下一个可见字符前有空格
+        var nx = i + 1;
+        while (nx < t.length && /\s/.test(t[nx])) nx++;
+        var prevCh = buf.length >= 2 ? buf[buf.length - 2] : '';
+        // 排除 Mr. / Dr. / e.g. / i.e. / U.S. 这类缩写
+        var abbr = /\b(Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|e\.g|i\.e|U\.S|a\.m|p\.m)\.$/i.test(buf.trim());
+        if (!abbr && nx < t.length) {
+          out.push(buf.trim());
+          buf = '';
+        }
+      }
+    }
+    if (buf.trim()) out.push(buf.trim());
+    return out;
+  }
+
+  /** 自动分段：按句子聚合成段落 */
+  function autoParagraph(text) {
+    var raw = String(text || '');
+    if (!raw.trim()) return [];
+
+    // 1. 本身有换行 → 直接按换行切
+    if (/\n/.test(raw)) {
+      return raw.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    }
+
+    // 2. 无换行 → 按句子聚合
+    var sents = splitSentences(raw);
+    if (sents.length <= 3) return [raw.trim()];
+
+    var paras = [];
+    var cur = [];
+    var i = 0;
+    while (i < sents.length) {
+      cur.push(sents[i]);
+      i++;
+      // 每段 3-4 句；以问号结尾的句子后面更容易断段
+      var n = cur.length;
+      var last = cur[cur.length - 1] || '';
+      var isQ = /\?["')\]]?$/.test(last);
+      var enough = (n >= 4) || (n >= 3 && isQ) || (n >= 2 && isQ && cur.join(' ').length > 220);
+      // 剩下不足 2 句就一起收尾
+      if (enough && (sents.length - i) >= 2) {
+        paras.push(cur.join(' '));
+        cur = [];
+      }
+    }
+    if (cur.length) paras.push(cur.join(' '));
+    return paras;
+  }
+
+  /** 只返回段落体（供已有的 .learnable 容器内嵌） */
+  function paragraphBodyHTML(text) {
+    var paras = autoParagraph(text);
+    if (!paras.length) return '';
+    if (paras.length === 1) return wordHTML(paras[0]);
+    var h = '<div class="para-mode">';
+    paras.forEach(function (pt, i) {
+      var m = pt.match(/^([A-Z])[\)\.]\s*/);
+      var tag = m ? m[1] : ('P' + (i + 1));
+      var body = m ? pt.slice(m[0].length) : pt;
+      h += '<div class="para-row" data-p="' + esc(tag) + '">'
+        + '<span class="para-tag">' + esc(tag) + '</span>'
+        + '<div class="para-body">' + wordHTML(body) + '</div>'
+        + '</div>';
+    });
+    h += '</div>';
+    return h;
+  }
+
+  /** 生成带段落标记的 HTML */
+  function paragraphHTML(text, opts) {
+    opts = opts || {};
+    var paras = autoParagraph(text);
+    if (!paras.length) return '';
+
+    // 只有一个段落时不加 P 标记（避免小题大做）
+    if (paras.length === 1) {
+      return '<div class="tx learnable" data-src="' + esc(opts.src || '') + '">' + wordHTML(paras[0]) + '</div>';
+    }
+
+    var h = '<div class="tx learnable para-mode" data-src="' + esc(opts.src || '') + '">';
+    paras.forEach(function (pt, i) {
+      var tag = /^[A-Z][\)\.]/.test(pt) ? pt.slice(0, 1) : ('P' + (i + 1));
+      var body = /^[A-Z][\)\.]/.test(pt) ? pt.slice(2).trim() : pt;
+      h += '<div class="para-row" data-p="' + esc(tag) + '">'
+        + '<span class="para-tag">' + esc(tag) + '</span>'
+        + '<div class="para-body">' + wordHTML(body) + '</div>'
+        + '</div>';
+    });
+    h += '</div>';
+    return h;
+  }
+
   function wordHTML(text) {
     if (!text) return '';
     return esc(text).replace(/\b([A-Za-z]+(?:['\u2019][A-Za-z]+)?)\b/g, function (m) {
@@ -3096,7 +3212,7 @@
     var r = '<div class="pgx read" id="pgx"><div class="pgx-head"><span class="pg-tag">' + tag + '</span>';
     if (pg.title) r += '<span class="pgx-title">' + esc(pg.title) + '</span>';
     r += '<div class="pgx-tools"><button type="button" class="btn ghost sm" data-act="fold">收起材料</button></div></div>';
-    var textHTML = isCloze ? clozeHTML(pg.text, q.number, clozeStateFn(paper)) : wordHTML(pg.text);
+    var textHTML = isCloze ? clozeHTML(pg.text, q.number, clozeStateFn(paper)) : paragraphBodyHTML(pg.text);
     r += '<div class="pgx-tip">点任意英文单词可查看释义并加入生词本</div>';
     r += '<div class="pgx-text learnable" id="pgxText" data-src="' + esc(pg.title || '阅读材料') + '">' + (textHTML || '<span class="muted">这份材料没有正文。</span>') + '</div>';
     if (pg.translation) {
