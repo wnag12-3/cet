@@ -1,0 +1,298 @@
+/* ================================================================== *
+ * 批注模式（Ink）
+ *   参考主流笔记软件：顶部浮动胶囊调色条 + 底部工具栏
+ * ================================================================== */
+
+/* 画布层 */
+.ink-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 8000;
+  pointer-events: auto;
+  background: transparent;
+}
+.ink-layer[hidden] { display: none !important; }
+
+.ink-canvas {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* 批注开启时，底层内容不可选中/不可点击 */
+body.ink-on {
+  overscroll-behavior: none;
+}
+body.ink-on .ink-canvas {
+  touch-action: none;
+}
+
+/* ---------- 工具栏容器 ---------- */
+.ink-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 8100;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+}
+.ink-bar[hidden] { display: none !important; }
+.ink-bar > * { pointer-events: auto; }
+
+/* ---------- 顶部：颜色 + 粗细 ---------- */
+.ik-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 14px;
+  background: rgba(28, 28, 30, .94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 999px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .34), 0 2px 8px rgba(0, 0, 0, .2);
+  border: 1px solid rgba(255, 255, 255, .09);
+}
+
+.ik-colors {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ik-color {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--c);
+  cursor: pointer;
+  padding: 0;
+  transition: transform .13s, box-shadow .13s;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14) inset;
+  flex-shrink: 0;
+}
+.ik-color:hover { transform: scale(1.12); }
+.ik-color.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(255,255,255,.22);
+  transform: scale(1.08);
+}
+
+.ik-sizes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, .14);
+}
+.ik-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .60);
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-family: inherit;
+  transition: .13s;
+}
+.ik-size i {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ik-size:hover { color: #fff; background: rgba(255, 255, 255, .10); }
+.ik-size.on {
+  color: #1c1c1e;
+  background: #fff;
+  font-weight: 700;
+}
+
+/* ---------- 底部：工具栏 ---------- */
+.ik-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(28, 28, 30, .94);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 999px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .34), 0 2px 8px rgba(0, 0, 0, .2);
+  border: 1px solid rgba(255, 255, 255, .09);
+}
+.ik-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .62);
+  cursor: pointer;
+  border-radius: 14px;
+  padding: 7px 13px;
+  min-width: 54px;
+  font-size: 10px;
+  font-family: inherit;
+  transition: .13s;
+}
+.ik-tool svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+}
+.ik-tool:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .10);
+}
+.ik-tool.on {
+  color: #1c1c1e;
+  background: #fff;
+  font-weight: 700;
+}
+.ik-tool.on svg { stroke: #1c1c1e; }
+
+/* ---------- 操作按钮 ---------- */
+.ik-acts {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, .14);
+}
+.ik-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .60);
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-family: inherit;
+  transition: .13s;
+  white-space: nowrap;
+}
+.ik-act:hover { color: #fff; background: rgba(255, 255, 255, .10); }
+.ik-act.ik-exit {
+  color: #ff8a8a;
+}
+.ik-act.ik-exit:hover {
+  background: rgba(255, 90, 90, .18);
+  color: #ffb3b3;
+}
+
+/* ---------- 顶栏批注按钮 ---------- */
+[data-act="ink"] {
+  position: relative;
+}
+[data-act="ink"].on {
+  background: var(--accent, #0066cc) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+
+/* ---------- 窄屏适配 ---------- */
+@media (max-width: 720px) {
+  .ink-bar {
+    bottom: 12px;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+  }
+  .ik-top {
+    gap: 10px;
+    padding: 7px 10px;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ik-colors { gap: 7px; }
+  .ik-color { width: 22px; height: 22px; }
+  .ik-size { padding: 4px 7px; font-size: 10px; }
+  .ik-size span { display: none; }
+
+  .ik-tools {
+    padding: 6px 6px;
+    gap: 2px;
+    overflow-x: auto;
+    max-width: calc(100vw - 16px);
+    -webkit-overflow-scrolling: touch;
+  }
+  .ik-tool {
+    min-width: 46px;
+    padding: 6px 9px;
+    font-size: 9.5px;
+  }
+  .ik-tool svg { width: 19px; height: 19px; }
+  .ik-acts {
+    padding-left: 6px;
+    margin-left: 3px;
+  }
+  .ik-act {
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .ik-act span { display: none; }
+}
+
+/* 平板 */
+@media (min-width: 721px) and (max-width: 1200px) {
+  .ik-tool { min-width: 58px; padding: 8px 14px; }
+  .ik-color { width: 28px; height: 28px; }
+}
+
+/* 触摸设备（平板/手机）：按钮再大一点 */
+@media (pointer: coarse) {
+  .ik-tool { min-height: 52px; }
+  .ik-color { width: 28px; height: 28px; }
+  .ik-act { min-height: 40px; }
+}
+
+
+/* ---------- 浮动批注入口（首页/设置页/管理页） ---------- */
+.cet-ink-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 3000;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 0;
+  background: #1c1c1e;
+  color: #fff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.16);
+  transition: transform .15s, box-shadow .15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cet-ink-fab:hover {
+  transform: translateY(-2px) scale(1.05);
+  box-shadow: 0 12px 30px rgba(0,0,0,.34);
+}
+.cet-ink-fab:active { transform: scale(.97); }
+
+@media (max-width: 720px) {
+  .cet-ink-fab {
+    right: 14px;
+    bottom: 14px;
+    width: 48px;
+    height: 48px;
+    font-size: 20px;
+  }
+}
