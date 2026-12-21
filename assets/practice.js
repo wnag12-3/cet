@@ -1117,6 +1117,8 @@
 
   function showSelBar(text, rect, src) {
     if (!el.selbar) return;
+    // 蒙版模式下不弹工具条（避免和「点句显示」冲突）
+    if (isMasked()) return;
     var clean = String(text || '').replace(/\s+/g, ' ').trim();
     // 只要有内容就显示，选一个字也反馈，避免「划了没反应」
     if (!clean) { hideSelBar(); return; }
@@ -3370,55 +3372,208 @@
   /* ---------------- 句子蒙版 ---------------- */
 
   /** 把原文按句拆开，每句可单独显示/遮挡 */
+  /** 蒙版状态（放在模块作用域，供其他逻辑查询） */
+  var maskState = { on: false };
+
+  /** 判断当前是否处于蒙版状态 */
+  function isMasked() {
+    var tx = document.querySelector('#transcript .tx.learnable');
+    return !!(maskState.on && tx && tx.classList.contains('masked'));
+  }
+
+  /**
+   * 给原文按「句子」打标记
+   * 切分规则：
+   *   - 【...】段落标题 单独一句
+   *   - 遇到 . ? ! 结尾（且后面不是小写开头）断句
+   *   - 保留引号内的句号不断（简化处理：连续标点算一句结束）
+   */
+  function markSentences(tx) {
+    var words = tx.querySelectorAll('.w, .w-mini');
+    if (!words.length) return 0;
+
+    var sentIdx = 0;
+    var started = false;
+
+    /** 取结点之后紧跟的纯文本（含标点），最多 3 个字符 */
+    function trailing(el) {
+      var out = '';
+      var n = el.nextSibling;
+      var guard = 0;
+      while (n && guard < 3) {
+        if (n.nodeType === 3) {
+          out += n.nodeValue || '';
+          if (out.length >= 3) break;
+        } else if (n.nodeType === 1) {
+          break;
+        }
+        n = n.nextSibling;
+        guard++;
+      }
+      return out;
+    }
+
+    /** 取结点之前紧跟的纯文本 */
+    function leading(el) {
+      var out = '';
+      var n = el.previousSibling;
+      var guard = 0;
+      while (n && guard < 3) {
+        if (n.nodeType === 3) {
+          out = (n.nodeValue || '') + out;
+          if (out.length >= 4) break;
+        } else if (n.nodeType === 1) {
+          break;
+        }
+        n = n.previousSibling;
+        guard++;
+      }
+      return out;
+    }
+
+    Array.prototype.forEach.call(words, function (w) {
+      // 段落标题：【...】后面第一个词开始新句
+      var before = leading(w);
+      if (/【/.test(before)) {
+        sentIdx++;
+        w.setAttribute('data-sent', String(sentIdx));
+        w.classList.add('mask-sent');
+        started = true;
+        return;
+      }
+
+      if (!started) { sentIdx++; started = true; }
+      w.setAttribute('data-sent', String(sentIdx));
+      w.classList.add('mask-sent');
+
+      // 词块后面的文本里有句末标点 → 断句
+      var after = trailing(w);
+      if (/[.!?]/.test(after.slice(0, 2))) {
+        started = false;
+      }
+    });
+
+    return sentIdx;
+  }
+
+  /** 显示某一整句 */
+  function revealSentence(tx, sid) {
+    if (!sid) return 0;
+    var hit = 0;
+    Array.prototype.forEach.call(tx.querySelectorAll('[data-sent="' + sid + '"]'), function (x) {
+      x.classList.add('revealed');
+      hit++;
+    });
+    return hit;
+  }
+
+  /** 显示某个词所在的整句 */
+  function revealByWord(tx, el) {
+    var w = el && el.closest ? el.closest('.mask-sent') : null;
+    if (!w) return 0;
+    return revealSentence(tx, w.getAttribute('data-sent'));
+  }
+
   function applyMask(on) {
     var box = document.getElementById('transcript');
     if (!box) return;
     var tx = box.querySelector('.tx.learnable');
-    if (!tx) return;
 
     if (!on) {
-      // 关闭：移除所有蒙版标记
-      Array.prototype.forEach.call(tx.querySelectorAll('.mask-sent'), function (el) {
-        el.classList.remove('mask-sent');
-        el.classList.remove('revealed');
-      });
-      tx.classList.remove('masked');
+      maskState.on = false;
+      if (tx) {
+        Array.prototype.forEach.call(tx.querySelectorAll('.mask-sent'), function (el) {
+          el.classList.remove('mask-sent');
+          el.classList.remove('revealed');
+          el.removeAttribute('data-sent');
+        });
+        tx.classList.remove('masked');
+      }
+      // 恢复查词
+      box.classList.remove('mask-blocking');
       return;
     }
 
+    if (!tx) return;
+    maskState.on = true;
     tx.classList.add('masked');
-    // 按句子切分：遍历文本节点，遇到 . ! ? 换行处断开
-    var words = tx.querySelectorAll('.w, .w-mini');
-    if (!words.length) return;
+    box.classList.add('mask-blocking');
+    var n = markSentences(tx);
+    bindMaskCapture();
+    console.log('[mask] 已分句 ' + n + ' 句');
+  }
 
-    var sentIdx = 0;
-    var inSent = false;
-    Array.prototype.forEach.call(words, function (w, i) {
-      var t = (w.textContent || '').trim();
-      if (!inSent) { sentIdx++; inSent = true; }
-      w.setAttribute('data-sent', String(sentIdx));
-      w.classList.add('mask-sent');
-      // 句子结束符
-      if (/[.!?：:]$/.test(t) || /^【/.test(t)) {
-        inSent = false;
-      }
-    });
+  /**
+   * 蒙版点击/划选拦截
+   * 在捕获阶段处理，抢在查词逻辑之前
+   */
+  function bindMaskCapture() {
+    var box = document.getElementById('transcript');
+    if (!box || box.__maskCapture) return;
+    box.__maskCapture = true;
 
-    // 点句子 → 显示这一句
-    if (!tx.__maskBound) {
-      tx.__maskBound = true;
-      tx.addEventListener('click', function (e) {
-        if (!tx.classList.contains('masked')) return;
-        var w = e.target.closest ? e.target.closest('.mask-sent') : null;
-        if (!w) return;
-        var sid = w.getAttribute('data-sent');
-        if (!sid) return;
-        // 整句显示
-        Array.prototype.forEach.call(tx.querySelectorAll('[data-sent="' + sid + '"]'), function (x) {
-          x.classList.add('revealed');
-        });
+    // 点击：显示整句（捕获阶段，阻止查词）
+    box.addEventListener('click', function (e) {
+      if (!isMasked()) return;
+      var tx = box.querySelector('.tx.learnable');
+      if (!tx) return;
+      var w = e.target.closest ? e.target.closest('.mask-sent') : null;
+      if (!w) return;
+      e.stopPropagation();
+      e.preventDefault();
+      revealByWord(tx, w);
+    }, true);
+
+    // 划选结束：把选中范围内的句子都显示
+    box.addEventListener('mouseup', function (e) {
+      if (!isMasked()) return;
+      var tx = box.querySelector('.tx.learnable');
+      if (!tx) return;
+      var sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+
+      var range = sel.getRangeAt(0);
+      var sids = {};
+      var nodes = tx.querySelectorAll('.mask-sent');
+      Array.prototype.forEach.call(nodes, function (n) {
+        try {
+          if (range.intersectsNode(n)) {
+            var sid = n.getAttribute('data-sent');
+            if (sid) sids[sid] = 1;
+          }
+        } catch (err) { /* 忽略 */ }
       });
-    }
+      var keys = Object.keys(sids);
+      if (keys.length) {
+        keys.forEach(function (k) { revealSentence(tx, k); });
+        e.stopPropagation();
+      }
+      // 清掉选区，避免同时弹出工具条
+      try { sel.removeAllRanges(); } catch (err) { }
+    }, true);
+
+    // 拖拽选择过程中也实时显示（触摸/慢速拖选）
+    box.addEventListener('mousemove', function (e) {
+      if (!isMasked()) return;
+      if (!e.buttons) return;
+      var tx = box.querySelector('.tx.learnable');
+      if (!tx) return;
+      var el = document.elementFromPoint(e.clientX, e.clientY);
+      var w = el && el.closest ? el.closest('.mask-sent') : null;
+      if (w) revealByWord(tx, w);
+    }, true);
+  }
+
+  /** 全部蒙回去：重置所有句子的显示状态 */
+  function maskReset() {
+    var box = document.getElementById('transcript');
+    if (!box) return;
+    var tx = box.querySelector('.tx.learnable');
+    if (!tx) return;
+    Array.prototype.forEach.call(tx.querySelectorAll('.revealed'), function (el) {
+      el.classList.remove('revealed');
+    });
+    toast('已全部蒙回去，点句子或划选可显示');
   }
 
   /** 全部蒙回去 */
@@ -4386,6 +4541,14 @@
     // 材料里的单词：点击加入生词本（不触发其它操作）
     var wEl = e.target.closest ? e.target.closest('.w[data-word]') : null;
     if (wEl) {
+      // 蒙版开启时：点击只显示该句，不查词
+      if (isMasked()) {
+        e.preventDefault();
+        e.stopPropagation();
+        var txM = document.querySelector('#transcript .tx.learnable');
+        if (txM) revealByWord(txM, wEl);
+        return;
+      }
       // 已在 mouseup 里补发过查词，这里跳过避免重复
       if (Date.now() < suppressClickUntil) return;
       e.preventDefault();
@@ -5080,10 +5243,31 @@
   document.addEventListener('mouseup', function (e) {
     var wasDragging = draggingSel;
     var hadRange = !!autoRange;
+
+    // 蒙版模式：先把划选范围内的句子显示出来，再清理选区
+    if (isMasked() && hadRange && autoRange) {
+      try {
+        var txM = document.querySelector('#transcript .tx.learnable');
+        if (txM) {
+          var sids = {};
+          Array.prototype.forEach.call(txM.querySelectorAll('.mask-sent'), function (n) {
+            try {
+              if (autoRange.intersectsNode(n)) {
+                var sid = n.getAttribute('data-sent');
+                if (sid) sids[sid] = 1;
+              }
+            } catch (err) { }
+          });
+          Object.keys(sids).forEach(function (k) { revealSentence(txM, k); });
+        }
+      } catch (err) { /* 忽略 */ }
+    }
+
     draggingSel = false;
     dragStart = null;
     dragAnchorWord = null;
     dragTried = false;
+    autoRange = null;
 
     // 松手后清掉浏览器可能产生的选区，避免弹原生菜单
     try {
