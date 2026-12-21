@@ -1045,8 +1045,9 @@
     TIME_WAITERS.push(cb);
     if (TIME_LOADING) return;
     TIME_LOADING = true;
-    var url = (window.CET_DEPLOY && window.CET_DEPLOY.PUBLIC_BASE)
-      ? window.CET_DEPLOY.PUBLIC_BASE + '/data/listening-time.json'
+    // 小文件走同源（GitHub Pages CDN），比 R2 快
+    var url = (window.CET_DEPLOY && window.CET_DEPLOY.timeUrl)
+      ? window.CET_DEPLOY.timeUrl
       : 'data/listening-time.json';
     fetch(url + '?v=' + Date.now())
       .then(function (r) { return r.ok ? r.json() : null; })
