@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="assets/gate.js"></script>
+<script src="assets/gate.js?v=study1"></script>
 <script src="assets/icons.js?v=20261218220000"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -94,21 +94,6 @@
   .preview-box.show { display: block; }
   .preview-box b { color: var(--pri); }
 
-  .set-promo {
-    margin-top: 14px; padding: 13px 16px; border-radius: 12px;
-    background: linear-gradient(135deg, var(--md-secondary-container) 0%, var(--pri-soft-2) 100%);
-    border: 1px solid var(--md-secondary-container);
-  }
-  .set-promo.off { display: none; }
-  .set-promo-t { font-size: 13px; font-weight: 700; color: var(--violet); margin-bottom: 8px; }
-  .set-promo-l { display: flex; flex-direction: column; gap: 5px; }
-  .set-promo-l > div { font-size: 12.5px; color: var(--ink-2); line-height: 1.65; }
-  .set-promo-l b {
-    color: var(--violet); font-weight: 700;
-    display: inline-block; min-width: 34px;
-  }
-  .set-promo-l strong { color: var(--ink); }
-
   /* 诊断结果 */
   .diag-box { margin-top: 12px; display: none; }
   .diag-box.show { display: block; }
@@ -126,62 +111,44 @@
   .diag-item.ok .diag-detail { color: var(--md-success); }
   .diag-item.bad .diag-detail { color: var(--md-error); }
 </style>
-  <link rel="stylesheet" href="assets/paper-ink.css?v=20261218220000">
+  <link rel="stylesheet" href="assets/study.css?v=1">
 </head>
-<body>
+<body class="study-ui">
 
-<header class="top slim" style="padding:22px 0 40px">
-  <div class="wrap top-inner">
-    <div class="brand">
-      <span class="logo">CET</span>
-      <div>
-        <h1>设置</h1>
-        <p class="sub">AI 增强 · 查词语境义 · 句子精析</p>
-      </div>
-    </div>
-    <div class="top-right">
-      <a class="btn top-btn top-home" href="index.html">← 返回首页</a>
-      <a class="btn top-btn" href="practice.html">去刷题</a>
-    </div>
+<header class="study-nav">
+  <div class="wrap study-nav-inner">
+    <a class="study-brand" href="index.html">四六级刷题</a>
+    <nav aria-label="主导航">
+      <a href="index.html">首页</a>
+      <a href="practice.html?goto=start">真题</a>
+      <a href="practice.html?goto=special">专项</a>
+      <a href="practice.html?goto=wrong">错题本</a>
+      <a href="practice.html?goto=vocab">生词本</a>
+      <a href="settings.html" aria-current="page">设置</a>
+    </nav>
   </div>
 </header>
 
 <main class="set-wrap">
+  <h1 class="settings-heading">设置</h1>
 
   <section class="set-card">
     <h2>AI 增强</h2>
-    <p class="set-desc">
-      开启后，点单词会结合句子给出<strong>语境义</strong>，划句分析会给出<strong>专业级译文和结构拆解</strong>。
-      关闭或未配置时，自动使用本地词库和规则分析，功能不受影响。
-    </p>
+    <p class="set-desc">用于查词和长难句分析。</p>
 
     <div class="set-toggle" id="toggleBox">
       <div>
         <div class="set-toggle-t">启用 AI 增强</div>
         <div class="set-toggle-d" id="toggleDesc">未开启，当前使用本地词库</div>
       </div>
-      <button type="button" class="switch" id="swEnabled" role="switch" aria-checked="false"></button>
+      <button type="button" class="switch" id="swEnabled" aria-label="启用 AI 增强" role="switch" aria-checked="false"></button>
     </div>
 
-    <div class="set-promo" id="setPromo">
-      <div class="set-promo-t"><span class="ico-inline" data-icon="bulb"></span>开启后能做什么</div>
-      <div class="set-promo-l">
-        <div><b>查词</b>　点单词时告诉你它在<strong>这句话里</strong>的具体意思，不只是词典释义</div>
-        <div><b>句子</b>　划句分析给出通顺译文、成分拆解、语法点和易错提示</div>
-        <div><b>成本</b>　一次查词约 ¥0.0001，正常刷题一个月不到 1 元</div>
-      </div>
-    </div>
   </section>
 
   <section class="set-card">
     <h2>接口配置</h2>
-    <p class="set-desc">
-      Key 只保存在你当前这台设备的浏览器里，<strong>不会上传到任何服务器</strong>。
-    </p>
-
-    <div class="warn-box">
-      <b>提醒：</b>AI 功能只在你自己的浏览器生效。把网站发给别人时，他们浏览器里没有你的 Key，会自动用本地词库，不会消耗你的额度。
-    </div>
+    <p class="set-desc">API Key 保存在此浏览器，用于向你选择的接口发送请求。</p>
 
     <div class="set-row">
       <label class="set-lab" for="fEndpoint">接口地址 <em>兼容 OpenAI 格式</em></label>
@@ -193,7 +160,7 @@
     </div>
 
     <div class="set-row">
-      <label class="set-lab" for="fKey">API Key <em>不会上传</em></label>
+      <label class="set-lab" for="fKey">API Key</label>
       <input type="password" id="fKey" class="set-in" placeholder="sk-..." autocomplete="off" spellcheck="false">
       <div class="set-hint">到 <a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener">阿里云百炼控制台</a> 创建，形如 sk-xxxx</div>
     </div>
@@ -208,9 +175,8 @@
         <option value="deepseek-chat">deepseek-chat（仅 DeepSeek 平台可用）</option>
         <option value="gpt-4o-mini">gpt-4o-mini（仅 OpenAI 平台可用）</option>
       </select>
-      <div class="set-hint">
-        <b style="color:var(--warn)">模型要和平台匹配</b>：千问的 Key 只能用 qwen-* 系列，DeepSeek 的 Key 只能用 deepseek-*。混用会报 401。<br>
-        </div>
+      <div class="set-hint">请选择服务商支持的模型。</div>
+    </div>
 
     <div class="set-row">
       <div class="set-toggle" id="proxyBox">
@@ -218,7 +184,7 @@
           <div class="set-toggle-t">使用代理服务器</div>
           <div class="set-toggle-d">开启后不发送 Key，由服务端注入（部署了代理再开）</div>
         </div>
-        <button type="button" class="switch" id="swProxy" role="switch" aria-checked="false"></button>
+        <button type="button" class="switch" id="swProxy" aria-label="使用代理服务器" role="switch" aria-checked="false"></button>
       </div>
     </div>
 
@@ -236,7 +202,6 @@
 
   <section class="set-card">
     <h2>效果预览</h2>
-    <p class="set-desc">配置好之后，点下面的按钮看看实际效果。</p>
     <div class="set-acts">
       <button type="button" class="btn ghost" id="btnDemoWord">试分析一个单词</button>
       <button type="button" class="btn ghost" id="btnDemoSent">试分析一个长难句</button>
@@ -244,9 +209,9 @@
     <div class="preview-box" id="preview"></div>
   </section>
 
-  <footer class="foot">
-    AI 功能为可选项，关闭后网站功能完整可用。<br>
-    Key 仅存于本浏览器 localStorage（<code>cet_ai_cfg</code>），清除浏览器数据会一并清除。
+  <footer class="study-footer">
+    <a href="practice.html?goto=data">备份与恢复</a>
+    <span data-logout></span>
   </footer>
 </main>
 
@@ -286,10 +251,6 @@
     $('toggleDesc').textContent = on
       ? (AI.isReady() ? '已开启，查词和句子分析会调用 AI' : '已开启，但还没填 Key，暂不生效')
       : '未开启，当前使用本地词库';
-
-    // 开启且可用后，隐藏「开启后能做什么」的说服性文案
-    var promo = $('setPromo');
-    if (promo) promo.classList.toggle('off', on && AI.isReady());
 
     var pb = $('proxyBox'), sp = $('swProxy');
     var pon = !!cfg.useProxy;
@@ -396,7 +357,7 @@
     btn.disabled = true;
     btn.textContent = '诊断中…';
     box.className = 'diag-box show';
-    box.innerHTML = '<div class="diag-item ok"><span class="diag-ico">⏳</span><div class="diag-body"><div class="diag-detail">正在检查…</div></div></div>';
+    box.innerHTML = '<div class="diag-item ok"><div class="diag-body"><div class="diag-detail">正在检查…</div></div></div>';
 
     AI.diagnose().then(function (steps) {
       btn.disabled = false;
