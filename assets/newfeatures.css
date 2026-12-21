@@ -1309,3 +1309,45 @@
 .ap-btn[data-role="sentloop"].on {
   background: var(--pri); color: #fff; border-color: var(--pri);
 }
+
+
+/* ================= 原文段落 ================= */
+.para-mode { display: flex; flex-direction: column; gap: 12px; }
+
+.para-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  position: relative;
+}
+.para-tag {
+  flex: 0 0 auto;
+  min-width: 22px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9aa8a3;
+  letter-spacing: .3px;
+  padding-top: 3px;
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.para-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.85;
+}
+.para-body::after {
+  content: '';
+  display: block;
+}
+
+/* 段落之间不用额外间距，gap 已处理 */
+.para-row + .para-row { margin-top: 0; }
+
+/* 窄屏压缩标记宽度 */
+@media (max-width: 640px) {
+  .para-mode { gap: 10px; }
+  .para-tag { min-width: 18px; font-size: 9.5px; }
+  .para-row { gap: 6px; }
+}
