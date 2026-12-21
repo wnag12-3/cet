@@ -360,11 +360,11 @@
     padding-right: 10px;
   }
   #examView #exSplit .ex-right {
-    min-width: 268px;
-    padding-left: 10px;
+    min-width: 258px;
+    padding-left: 9px;
   }
   #examView #exSplit .ex-gutter {
-    flex: 0 0 6px;
+    flex: 0 0 5px;
   }
   /* 窄屏正文略收，保证左侧一屏能看到 3-4 行 */
   #examView #exSplit .ex-left .tx,
