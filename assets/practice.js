@@ -4347,8 +4347,25 @@
   function applySplitRatio() {
     var left = document.getElementById('exLeft');
     var right = document.getElementById('exRight');
-    if (!left || !right) return;
-    left.style.flex = '0 0 ' + (splitRatio * 100).toFixed(2) + '%';
+    var split = document.getElementById('exSplit');
+    if (!left || !right || !split) return;
+
+    var total = split.getBoundingClientRect().width || window.innerWidth;
+    var r;
+
+    if (total < 900) {
+      // 窄屏（平板竖屏）：固定 54/46，右侧留够放选项
+      r = 0.54;
+    } else {
+      // 宽屏：用保存的比例，但保证两侧最小宽度
+      r = splitRatio;
+      var minLeft = 320, minRight = 320;
+      if (total * (1 - r) < minRight) r = 1 - minRight / total;
+      if (total * r < minLeft) r = minLeft / total;
+      r = Math.min(0.80, Math.max(0.30, r));
+    }
+
+    left.style.flex = '0 0 ' + (r * 100).toFixed(2) + '%';
     right.style.flex = '1 1 auto';
   }
 
