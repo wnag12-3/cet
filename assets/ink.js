@@ -13,9 +13,10 @@
 
   var TOOLS = [
     { key: 'pen',    name: '钢笔',   w: 2.2,  alpha: 1,    comp: 'source-over' },
-    { key: 'pencil', name: '铅笔',   w: 1.6,  alpha: 0.75, comp: 'source-over', dash: [2, 2] },
-    { key: 'hiliter',name: '荧光笔', w: 16,   alpha: 0.28, comp: 'multiply' },
-    { key: 'marker', name: '马克笔', w: 8,    alpha: 0.65, comp: 'source-over' },
+    { key: 'pencil', name: '铅笔',   w: 1.6,  alpha: 0.72, comp: 'source-over', dash: [2, 2] },
+    // 荧光笔 / 马克笔都用 multiply：像真的荧光笔一样「压」在文字上，字仍然看得见
+    { key: 'hiliter',name: '荧光笔', w: 18,   alpha: 0.32, comp: 'multiply' },
+    { key: 'marker', name: '马克笔', w: 9,    alpha: 0.26, comp: 'multiply' },
     { key: 'eraser', name: '橡皮',   w: 22,   alpha: 1,    comp: 'destination-out' }
   ];
 
