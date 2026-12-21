@@ -1034,3 +1034,27 @@
     left: 10px; right: 10px; top: 70px; bottom: 10px; width: auto;
   }
 }
+
+
+/* ---------- 句子蒙版：交互状态 ---------- */
+/* 蒙版生效时禁止文本选择，避免和查词/划词抢事件 */
+#transcript.mask-blocking .tx.learnable {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+#transcript.mask-blocking .tx.learnable .mask-sent:hover {
+  background: rgba(20, 40, 33, .18);
+}
+#transcript.mask-blocking .tx.learnable .mask-sent.revealed {
+  cursor: text;
+}
+/* 已显示的句子加一点底色，看得出哪些看过 */
+.tx .mask-sent.revealed {
+  background: rgba(14, 107, 91, .05);
+  border-radius: 3px;
+  transition: background .2s;
+}
+.tx .mask-sent.revealed:hover {
+  background: rgba(14, 107, 91, .10);
+}
