@@ -456,3 +456,16 @@ body.ink-on .ink-canvas {
   color: #8a8a8e;
   font-size: 11px;
 }
+
+
+/* ---------- 清屏按钮 ---------- */
+.ik-act.ik-wipe {
+  color: #ffb86b;
+}
+.ik-act.ik-wipe:hover {
+  background: rgba(255, 168, 80, .20);
+  color: #ffd09a;
+}
+.ik-act.ik-wipe:active {
+  background: rgba(255, 168, 80, .34);
+}
