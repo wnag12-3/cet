@@ -385,3 +385,103 @@
   .para-tag { min-width: 17px; font-size: 9.5px; }
   .para-row { gap: 6px; }
 }
+
+
+/* ================================================================== *
+ * 加载骨架屏 + 题库下载进度
+ * ================================================================== */
+
+/* ---------- 骨架屏 ---------- */
+.sk-list { display: flex; flex-direction: column; gap: 2px; }
+.sk-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 4px;
+  border-bottom: 1px solid var(--line-2, #e8e8ed);
+}
+.sk-row:last-child { border-bottom: 0; }
+.sk-line {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eff0f2 25%, #e4e6e9 37%, #eff0f2 63%);
+  background-size: 400% 100%;
+  animation: skShine 1.4s ease infinite;
+}
+.sk-title { flex: 0 0 300px; height: 15px; max-width: 42%; }
+.sk-sub { flex: 0 0 130px; height: 11px; max-width: 20%; }
+.sk-btns { margin-left: auto; display: flex; gap: 7px; }
+.sk-btns i {
+  display: block; width: 54px; height: 28px; border-radius: 7px;
+  background: linear-gradient(90deg, #eff0f2 25%, #e4e6e9 37%, #eff0f2 63%);
+  background-size: 400% 100%;
+  animation: skShine 1.4s ease infinite;
+}
+@keyframes skShine {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* ---------- 题库下载遮罩 ---------- */
+.bank-load-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, .78);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.bank-load-mask[hidden] { display: none !important; }
+
+.bl-box {
+  width: min(360px, calc(100vw - 40px));
+  padding: 26px 26px 22px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .16), 0 2px 8px rgba(0, 0, 0, .06);
+  text-align: center;
+}
+.bl-spin {
+  width: 34px;
+  height: 34px;
+  margin: 0 auto 14px;
+  border: 3px solid #e4e6e9;
+  border-top-color: var(--accent, #0066cc);
+  border-radius: 50%;
+  animation: blSpin .8s linear infinite;
+}
+@keyframes blSpin { to { transform: rotate(360deg); } }
+
+.bl-t {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink, #1d1d1f);
+  margin-bottom: 12px;
+}
+.bl-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: #eef0f2;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.bl-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #4da3ff, var(--accent, #0066cc));
+  transition: width .25s ease;
+}
+.bl-sub {
+  font-size: 12px;
+  color: var(--ink-mute, #606065);
+  line-height: 1.6;
+}
+
+@media (max-width: 720px) {
+  .sk-title { flex-basis: 60%; }
+  .sk-sub { display: none; }
+  .sk-btns i { width: 44px; height: 26px; }
+}
