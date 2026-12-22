@@ -538,3 +538,210 @@ body.ink-on .ink-canvas {
   .ik-tools .ik-act { padding: 5px 6px; font-size: 10px; min-height: 32px; }
   .ik-tools .ik-acts { padding-left: 5px; margin-left: 3px; }
 }
+
+
+/* ================================================================== *
+ * BAR_DRAG_CSS 批注跟随内容 + 工具栏折叠拖动
+ * ================================================================== */
+
+/* ---------- 画布层：铺满整个文档，跟着滚 ---------- */
+.ink-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  z-index: 8000;
+  pointer-events: auto;
+}
+.ink-canvas {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* ---------- 工具栏整体 ---------- */
+.ink-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  z-index: 8100;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  background: rgba(28, 28, 30, .96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .40), 0 2px 8px rgba(0, 0, 0, .2);
+  border: 1px solid rgba(255, 255, 255, .10);
+  max-width: calc(100vw - 20px);
+  overflow: hidden;
+  pointer-events: auto;
+}
+.ink-bar[hidden] { display: none !important; }
+.ink-bar.ik-dragging { cursor: grabbing; }
+
+/* ---------- 标题栏（拖动把手） ---------- */
+.ik-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 10px;
+  background: rgba(255, 255, 255, .05);
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.ik-head:active { cursor: grabbing; }
+.ik-grip {
+  color: rgba(255, 255, 255, .40);
+  font-size: 13px;
+  letter-spacing: 1px;
+  line-height: 1;
+}
+.ik-title {
+  flex: 1;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, .70);
+  letter-spacing: .5px;
+}
+.ik-fold {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .10);
+  color: rgba(255, 255, 255, .78);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.ik-fold:hover { background: rgba(255, 255, 255, .20); color: #fff; }
+
+/* ---------- 收起状态 ---------- */
+.ik-mini { display: none; }
+.ink-bar.ik-folded .ik-body { display: none; }
+.ink-bar.ik-folded {
+  border-radius: 999px;
+  background: rgba(28, 28, 30, .96);
+}
+.ink-bar.ik-folded .ik-head { border-bottom: 0; }
+.ink-bar.ik-folded .ik-title { display: none; }
+.ink-bar.ik-folded .ik-grip { display: none; }
+
+/* ---------- 主体 ---------- */
+.ik-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px 10px;
+}
+
+/* 颜色 + 粗细 */
+.ik-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* 工具行：工具 + 操作都在这一行，可横向滚动 */
+.ik-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.ik-tools::-webkit-scrollbar { height: 3px; }
+.ik-tools::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 2px; }
+
+.ik-tool {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .62);
+  cursor: pointer;
+  border-radius: 12px;
+  padding: 6px 10px;
+  min-width: 50px;
+  font-size: 10px;
+  font-family: inherit;
+  transition: .13s;
+}
+.ik-tool svg { width: 20px; height: 20px; display: block; }
+.ik-tool:hover { color: #fff; background: rgba(255, 255, 255, .10); }
+.ik-tool.on { color: #1c1c1e; background: #fff; font-weight: 700; }
+.ik-tool.on svg { stroke: #1c1c1e; }
+
+/* 分隔线 */
+.ik-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 28px;
+  margin: 0 5px;
+  background: rgba(255, 255, 255, .16);
+}
+
+/* 操作工具（撤销 / 清屏 / 保存 / 退出） */
+.ik-tool-act { color: rgba(255, 255, 255, .70); }
+.ik-tool-act.ik-tool-wipe {
+  color: #ffc069;
+  background: rgba(255, 176, 80, .14);
+  font-weight: 700;
+}
+.ik-tool-act.ik-tool-wipe:hover {
+  background: rgba(255, 176, 80, .32);
+  color: #ffd89a;
+}
+.ik-tool-act.ik-tool-exit { color: #ff9a9a; }
+.ik-tool-act.ik-tool-exit:hover { background: rgba(255, 90, 90, .20); color: #ffc0c0; }
+
+/* 字体面板 */
+.ik-font {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, .06);
+  border-radius: 10px;
+}
+.ik-font[hidden] { display: none !important; }
+
+/* 窄屏 */
+@media (max-width: 760px) {
+  .ink-bar { bottom: 68px; max-width: calc(100vw - 12px); }
+  .ik-body { padding: 7px 6px 8px; gap: 6px; }
+  .ik-tool { min-width: 44px; padding: 5px 7px; font-size: 9.5px; }
+  .ik-tool svg { width: 18px; height: 18px; }
+  .ik-color { width: 22px; height: 22px; }
+  .ik-font-sel { min-width: 76px; font-size: 11.5px; }
+  .ik-font-size { min-width: 46px; font-size: 11.5px; }
+  .ik-fmt { width: 28px; height: 28px; font-size: 12px; }
+}
