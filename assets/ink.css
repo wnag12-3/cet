@@ -846,3 +846,134 @@ body.ink-on .ink-canvas {
   opacity: .92;
   box-shadow: 0 16px 48px rgba(0, 0, 0, .48), 0 0 0 2px rgba(110, 193, 255, .40);
 }
+
+
+/* ==================================================================
+ * POLISH 收尾样式 —— 解决三处打磨问题
+ *   1) 工具/操作按钮挤成两行、窗口窄了就横向滚动
+ *   2) 手机上工具栏盖住内容
+ *   3) 图标+文字太密，颜色条也折行
+ *
+ * 说明：ink.css 历史上是「追加覆盖」的方式堆起来的，
+ *      这里用更靠后的规则 + 更高优先级统一收口，不改前面的旧规则。
+ * ================================================================== */
+
+/* ---------- 1. 工具栏整体：紧凑、不折行、不横向滚动 ---------- */
+.ink-bar.polished {
+  /* 统一尺寸基准 */
+  --ik-gap: 8px;
+  --ik-radius: 18px;
+}
+
+/* 行不折：工具始终单行（超出则横向滚动，但不换行） */
+.ink-bar.polished .ik-tools {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;              /* Firefox 隐藏滚动条 */
+}
+.ink-bar.polished .ik-tools::-webkit-scrollbar { display: none; }
+
+/* 按钮更紧凑：图标在上、文字在下，但不占太宽 */
+.ink-bar.polished .ik-tool {
+  flex: 0 0 auto;
+  min-width: 40px;
+  padding: 4px 5px;
+  gap: 1px;
+  font-size: 9px;
+  line-height: 1.1;
+  border-radius: 10px;
+}
+.ink-bar.polished .ik-tool svg { width: 18px; height: 18px; }
+
+/* 颜色条：不折行，收紧间距 */
+.ink-bar.polished .ik-top {
+  flex-wrap: nowrap;
+  gap: 8px;
+  justify-content: center;
+}
+.ink-bar.polished .ik-colors { gap: 6px; }
+.ink-bar.polished .ik-color {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+.ink-bar.polished .ik-sizes { padding-left: 8px; }
+.ink-bar.polished .ik-size { padding: 3px 6px; font-size: 10px; }
+
+/* 标题栏更矮，省高度 */
+.ink-bar.polished .ik-head {
+  min-height: 26px;
+  padding: 3px 8px 3px 10px;
+}
+.ink-bar.polished .ik-title { font-size: 11px; }
+.ink-bar.polished .ik-fold { width: 22px; height: 22px; font-size: 12px; }
+
+/* body 间距收紧 */
+.ink-bar.polished .ik-body { gap: 5px; padding: 6px 8px 8px; }
+
+/* ---------- 2. 手机端：工具栏不压内容 ---------- */
+
+/* 窄屏：工具栏默认贴到底部但不遮住关键操作 → 降到最小体量 */
+@media (max-width: 760px) {
+  .ink-bar.polished {
+    bottom: 58px;
+    max-width: calc(100vw - 8px);
+  }
+  /* 收紧：10 个按钮挤一行，避免横向滚动 */
+  .ink-bar.polished .ik-tool {
+    min-width: 32px;
+    padding: 3px 3px;
+    font-size: 8px;
+    gap: 1px;
+  }
+  .ink-bar.polished .ik-tool svg { width: 16px; height: 16px; }
+  .ink-bar.polished .ik-color { width: 19px; height: 19px; }
+  .ink-bar.polished .ik-colors { gap: 5px; }
+  .ink-bar.polished .ik-sizes { padding-left: 6px; }
+  .ink-bar.polished .ik-size { padding: 2px 4px; font-size: 9px; }
+  .ink-bar.polished .ik-sep { margin: 0 3px; }
+  .ink-bar.polished .ik-body { padding: 4px 5px 6px; gap: 4px; }
+  .ink-bar.polished .ik-head { min-height: 22px; padding: 2px 6px 2px 8px; }
+  .ink-bar.polished .ik-top { gap: 5px; }
+}
+
+/* 超窄屏（<= 400px）：进一步压缩 */
+@media (max-width: 400px) {
+  .ink-bar.polished .ik-tool { min-width: 30px; padding: 3px 2px; font-size: 8px; }
+  .ink-bar.polished .ik-tool svg { width: 16px; height: 16px; }
+  .ink-bar.polished .ik-color { width: 18px; height: 18px; }
+}
+
+/* 极窄屏（<= 365px，如 360 宽的小米/三星）：再压一档 */
+@media (max-width: 365px) {
+  .ink-bar.polished .ik-tool { min-width: 28px; padding: 2px 2px; gap: 0; }
+  .ink-bar.polished .ik-tool svg { width: 15px; height: 15px; }
+  .ink-bar.polished .ik-color { width: 16px; height: 16px; }
+  .ink-bar.polished .ik-colors { gap: 4px; }
+  .ink-bar.polished .ik-sep { margin: 0 2px; }
+  .ink-bar.polished .ik-body { padding: 4px 4px 5px; }
+  .ink-bar.polished .ik-size { padding: 2px 3px; font-size: 8.5px; }
+}
+
+/* ---------- 3. 触摸设备：按钮够大但不要过高 ---------- */
+@media (pointer: coarse) {
+  .ink-bar.polished .ik-tool { min-height: 44px; }
+  .ink-bar.polished .ik-color { min-width: 22px; min-height: 22px; }
+}
+
+/* ---------- 4. 收起状态的小圆点：不受上面 compressing 影响 ---------- */
+.ink-bar.polished.ik-folded {
+  min-width: 56px;
+  min-height: 56px;
+}
+.ink-bar.polished.ik-folded .ik-head { min-height: 56px; padding: 0; }
+.ink-bar.polished.ik-folded .ik-title,
+.ink-bar.polished.ik-folded .ik-grip { display: none; }
+
+/* ---------- 5. 桌面端：稍微宽一点，显示得更舒服 ---------- */
+@media (min-width: 761px) {
+  .ink-bar.polished .ik-tool { min-width: 46px; padding: 5px 7px; font-size: 9.5px; }
+  .ink-bar.polished .ik-tool svg { width: 19px; height: 19px; }
+  .ink-bar.polished .ik-color { width: 24px; height: 24px; }
+}

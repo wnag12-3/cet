@@ -887,7 +887,7 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'inkBar';
-      bar.className = 'ink-bar';
+      bar.className = 'ink-bar polished';
       bar.hidden = true;
       document.body.appendChild(bar);
     }
@@ -898,6 +898,7 @@
     var box = ensureContainer();
     var bar = box.bar;
     if (!bar) return;
+    try { bar.classList.add('polished'); } catch (e) { }
 
     var h = '';
 
