@@ -858,6 +858,14 @@
         + ' data-ik-tool="' + t.key + '" aria-label="' + t.name + '">'
         + iconSVG(t.key) + '<span>' + t.name + '</span></button>';
     });
+    // 操作按钮和工具放在同一行（撤销 / 清屏 / 清空 / 保存 / 退出）
+    h += '<div class="ik-acts">';
+    h += '<button type="button" class="ik-act" data-ik-act="undo" title="撤销">↶<span>撤销</span></button>';
+    h += '<button type="button" class="ik-act ik-wipe" data-ik-act="wipe" title="清屏（可撤销恢复）">⧉<span>清屏</span></button>';
+    h += '<button type="button" class="ik-act" data-ik-act="clear" title="清空本页并删除记录">🗑<span>清空</span></button>';
+    h += '<button type="button" class="ik-act" data-ik-act="save" title="保存为图片">⤓<span>保存</span></button>';
+    h += '<button type="button" class="ik-act ik-exit" data-ik-act="exit" title="退出批注">✕<span>退出</span></button>';
+    h += '</div>';
     h += '</div>';
 
     // 字体面板（选文字工具时才显示）
@@ -898,14 +906,6 @@
     h += '<button type="button" class="ik-fmt' + (state.underline ? ' on' : '') + '" data-ik-fmt="underline" title="下划线"><u>U</u></button>';
     h += '</div>';
 
-    // 操作
-    h += '<div class="ik-acts">';
-    h += '<button type="button" class="ik-act" data-ik-act="undo" aria-label="撤销">↶<span>撤销</span></button>';
-    h += '<button type="button" class="ik-act ik-wipe" data-ik-act="wipe" aria-label="清屏">⧉<span>清屏</span></button>';
-    h += '<button type="button" class="ik-act" data-ik-act="clear" aria-label="清空本页并删除">🗑<span>清空</span></button>';
-    h += '<button type="button" class="ik-act" data-ik-act="save" aria-label="保存">⤓<span>保存</span></button>';
-    h += '<button type="button" class="ik-act ik-exit" data-ik-act="exit" aria-label="退出批注">✕<span>退出</span></button>';
-    h += '</div>';
 
     bar.innerHTML = h;
     bindBar();
