@@ -90,7 +90,8 @@
   }
 
   function draw() {
-    var deps = { findPaper: findPaper, infoOf: window.CETExam && window.CETExam.infoOf };
+    var deps = { findPaper: findPaper, infoOf: window.CETExam && window.CETExam.infoOf,
+                 bankReady: function () { return bankStatus === 'ready'; } };
     panelApi.reloadReview();
     var panel = panelApi.computePanel(deps);
     var review = panelApi.computeReview(deps);
@@ -138,8 +139,8 @@
         var link = document.createElement('a');
         link.className = 'btn ghost sm';
         link.href = practiceLink(paper.id, 'practice') + '&confirmReplace=1';
-        link.textContent = '开始练习';
-        link.setAttribute('aria-label', '开始练习 ' + paper.title);
+        link.textContent = '练习';
+        link.setAttribute('aria-label', '练习 ' + paper.title);
         info.append(name, time);
         row.append(info, link);
         list.appendChild(row);

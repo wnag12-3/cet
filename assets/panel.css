@@ -262,3 +262,144 @@
   .lp-g-name { width: 36px; font-size: 12.5px; }
   .lp-v { font-size: 24px; }
 }
+
+/* ---------- 最近一次练习（学习进度区内，紧凑一行） ---------- */
+.lp-last {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  margin-bottom: 12px;
+}
+
+.lp-last-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 小标题行：最近一次练习 + 模式标签 */
+.lp-last-k {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: .3px;
+  line-height: 1.2;
+}
+
+.lp-last-mode {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+  background: var(--bg, #f2f4f7);
+  border-radius: 5px;
+  padding: 1px 5px;
+  letter-spacing: 0;
+}
+
+/* 试卷名：一行省略，手机端允许换行 */
+.lp-last-t {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.35;
+  margin-top: 2px;
+  /* 侧栏窄：允许换行，避免长卷名被截成「…」 */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 完成日期 + 指标（同一行，紧凑） */
+.lp-last-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 指标：正确率 / 估算分 */
+.lp-last-stat {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.lp-last-stat b {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+
+/* 查看解析链接：像按钮，容易点 */
+.lp-last-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: .15s;
+}
+.lp-last-link:hover {
+  border-color: var(--pri, #2563eb);
+  color: var(--pri, #2563eb);
+  background: var(--pri-soft, #eef4ff);
+}
+
+/* 手机：允许长卷名换行，链接保持好点 */
+@media (max-width: 520px) {
+  .lp-last {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .lp-last-t {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-word;
+    line-height: 1.4;
+  }
+  .lp-last-link {
+    min-height: 36px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+  }
+}
+
+/* 很窄的屏幕：指标换到第二行，避免挤压 */
+@media (max-width: 380px) {
+  .lp-last {
+    flex-wrap: wrap;
+  }
+  .lp-last-main {
+    flex: 1 1 100%;
+  }
+  .lp-last-stat {
+    order: 3;
+  }
+  .lp-last-link {
+    order: 2;
+    margin-left: auto;
+  }
+}

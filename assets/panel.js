@@ -176,6 +176,61 @@
       }
     } catch (e) { pending = null; }
 
+    /* ---- 最近一次练习（按完成时间取最新一条 practice / mock） ---- */
+    var last = null;
+    var lastRec = null;
+    for (var hi = 0; hi < hist.length; hi++) {
+      var hr = hist[hi];
+      if (!hr) continue;
+      var hmode = hr.mode || '';
+      // 只认 练习 / 模考（错题重练、专项不写入 history，这里也排除掉）
+      if (hmode !== 'practice' && hmode !== 'mock') continue;
+      var ht = Number(hr.at) || 0;
+      if (!ht) continue;
+      if (!lastRec || ht > lastRec.at) lastRec = { r: hr, at: ht };
+    }
+    if (lastRec) {
+      var lr = lastRec.r;
+      var lpid = lr.p || '';
+      var ltitle = lr.title || '';
+      var lmode = lr.mode || 'practice';
+      // 试卷是否还在题库里（由 home.js 传入的 findPaper 判断）
+      // 注意：题库未加载完时 findPaper 恒为假，不能误判成「已下架」
+      var bankReady = (typeof deps.bankReady === 'function') ? !!deps.bankReady() : true;
+      var inBank = bankReady && !!(deps.findPaper && lpid && deps.findPaper(lpid));
+
+      // 正确率（仅练习）：有作答数据且答对/作答字段齐全才算
+      var lrate = null;
+      var lcorrect = Number(lr.correct);
+      var lanswered = Number(lr.answered);
+      if (lmode === 'practice' && isFinite(lcorrect) && isFinite(lanswered) && lanswered > 0) {
+        lrate = Math.round(lcorrect / lanswered * 100);
+      }
+
+      // 模考估算分：earned / full
+      var lest = null;
+      var learned = Number(lr.earned);
+      var lfull = Number(lr.full);
+      if (lmode === 'mock' && isFinite(learned) && isFinite(lfull) && lfull > 0) {
+        lest = Math.round(learned);
+      }
+
+      last = {
+        id: lr.id || '',
+        paperId: lpid,
+        title: ltitle,
+        mode: lmode,
+        at: lastRec.at,
+        day: dayKeyOf(lastRec.at),
+        rate: lrate,
+        correct: isFinite(lcorrect) ? lcorrect : null,
+        answered: isFinite(lanswered) ? lanswered : null,
+        estimate: lest,
+        inBank: inBank,
+        bankReady: bankReady
+      };
+    }
+
     return {
       week: {
         days: days,
@@ -185,6 +240,7 @@
         rate: weekAnswered >= MIN_SAMPLE ? Math.round(weekCorrect / weekAnswered * 100) : null,
         sampleEnough: weekAnswered >= MIN_SAMPLE
       },
+      last: last,
       byGroup: byGroup,
       wrongCount: Object.keys(rec.wrong).length,
       vocabCount: Object.keys(vocabWords).length,
@@ -303,6 +359,30 @@
     if (!panel.hasHistory) {
       mount.innerHTML = '<p class="lp-empty">暂无练习记录</p>';
       return;
+    }
+
+    /* ---- 最近一次练习（紧凑一行，放在概览上方） ---- */
+    var last = panel.last;
+    if (last) {
+      h += '<div class="lp-last">';
+      h += '<div class="lp-last-main">';
+      var modeLabel = (last.mode === 'mock') ? '模考' : '';
+      h += '<div class="lp-last-k">最近一次练习' + (modeLabel ? '<span class="lp-last-mode">' + modeLabel + '</span>' : '') + '</div>';
+      h += '<div class="lp-last-t">' + esc(last.title || last.paperId || '未命名试卷') + '</div>';
+      h += '<div class="lp-last-meta">' + esc(last.day || '') + '</div>';
+      // 指标：模考显示估算分，练习显示正确率（无作答数据则省略）
+      if (last.mode === 'mock' && last.estimate !== null) {
+        h += '<div class="lp-last-stat">估算分 <b>' + last.estimate + '</b></div>';
+      } else if (last.mode === 'practice' && last.rate !== null) {
+        h += '<div class="lp-last-stat">正确率 <b>' + last.rate + '%</b></div>';
+      }
+      h += '</div>';
+      // 查看解析：试卷还在题库里才给链接
+      if (last.inBank) {
+        var anaHref = 'practice.html?paper=' + encodeURIComponent(last.paperId) + '&mode=analysis';
+        h += '<a class="lp-last-link" href="' + anaHref + '">查看解析</a>';
+      }
+      h += '</div>';
     }
 
     /* ---- 顶部三项概览 ---- */
