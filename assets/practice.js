@@ -2359,8 +2359,205 @@
     el.vocab.innerHTML = h;
   }
 
+
+  /* ================================================================== *
+   * META_ONLY 轻量索引
+   *   真题列表用 data/bank-meta.json（约 220KB）渲染，
+   *   不用为了看列表下载 17MB 的完整题库。
+   *   真正开始做题时再加载完整题库。
+   * ================================================================== */
+  var metaBank = null;        // { papers:[...] }，只有元信息
+  var metaLoading = false;
+  var metaWaiters = [];
+  var fullBankPromise = null; // 完整题库的加载 Promise（复用）
+
+  function metaUrl() {
+    return (window.CET_DEPLOY && window.CET_DEPLOY.metaUrl)
+      ? window.CET_DEPLOY.metaUrl
+      : 'data/bank-meta.json';
+  }
+
+  function bankUrlOf() {
+    return (window.CET_DEPLOY && window.CET_DEPLOY.bankUrl)
+      ? window.CET_DEPLOY.bankUrl
+      : 'data/bank.json';
+  }
+
+  /** 把 meta 里的试卷转成列表可用的形状 */
+  function metaPapers() {
+    if (!metaBank || !Array.isArray(metaBank.papers)) return [];
+    return metaBank.papers.map(function (p) {
+      return {
+        id: p.id,
+        level: p.level,
+        year: p.year,
+        month: p.month,
+        set: p.set,
+        title: p.title,
+        durationMinutes: p.durationMinutes,
+        analysisSource: p.analysisSource,
+        questions: (p.q || []).map(function (x) {
+          return { number: x[0], type: x[1], id: x[2] };
+        }),
+        passages: {},
+        optionSets: {},
+        __meta: true
+      };
+    });
+  }
+
+  /** 加载轻量索引（幂等，带回调） */
+  function loadMeta(cb) {
+    if (metaBank) { if (cb) cb(metaBank); return; }
+    if (cb) metaWaiters.push(cb);
+    if (metaLoading) return;
+    metaLoading = true;
+
+    fetch(metaUrl() + '?v=' + Date.now(), { cache: 'force-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        metaBank = (j && Array.isArray(j.papers)) ? j : { papers: [] };
+        metaLoading = false;
+        var ws = metaWaiters.slice();
+        metaWaiters = [];
+        ws.forEach(function (f) { try { f(metaBank); } catch (e) { } });
+      })
+      .catch(function () {
+        metaBank = { papers: [] };
+        metaLoading = false;
+        var ws = metaWaiters.slice();
+        metaWaiters = [];
+        ws.forEach(function (f) { try { f(metaBank); } catch (e) { } });
+      });
+  }
+
+  /** 加载完整题库（幂等；已有就不重复下） */
+  function loadFullBank(onProgress) {
+    if (bank && bank.papers && bank.papers.length) {
+      return Promise.resolve(bank);
+    }
+    if (fullBankPromise) return fullBankPromise;
+
+    fullBankPromise = new Promise(function (resolve, reject) {
+      var url = bankUrlOf();
+      // 用 XHR 以便拿到下载进度
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', url + '?v=' + Date.now(), true);
+      xhr.responseType = 'text';
+
+      if (onProgress && xhr.addEventListener) {
+        xhr.addEventListener('progress', function (e) {
+          if (e.lengthComputable && e.total) {
+            onProgress(Math.round(e.loaded / e.total * 100), e.loaded, e.total);
+          }
+        });
+      }
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            var j = JSON.parse(xhr.responseText);
+            var papers = Array.isArray(j) ? j : (j && j.papers) || [];
+            bank = { papers: papers };
+            try { saveBank(bank); } catch (e) { }
+            fullBankPromise = null;
+            resolve(bank);
+          } catch (e) {
+            fullBankPromise = null;
+            reject(e);
+          }
+        } else {
+          fullBankPromise = null;
+          reject(new Error('HTTP ' + xhr.status));
+        }
+      };
+      xhr.onerror = function () {
+        fullBankPromise = null;
+        reject(new Error('网络错误'));
+      };
+      xhr.send();
+    });
+    return fullBankPromise;
+  }
+
+  /** 加载中的骨架屏 */
+  function skeletonHTML(n) {
+    n = n || 6;
+    var h = '<section class="card"><div class="card-head"><h2>正在加载题库…</h2>'
+      + '<span class="hint" id="loadTip">首次打开需要几秒，之后会快很多</span></div>';
+    h += '<div class="sk-list">';
+    for (var i = 0; i < n; i++) {
+      h += '<div class="sk-row">'
+        + '<div class="sk-line sk-title"></div>'
+        + '<div class="sk-line sk-sub"></div>'
+        + '<div class="sk-btns"><i></i><i></i><i></i></div>'
+        + '</div>';
+    }
+    h += '</div></section>';
+    return h;
+  }
+
+  /** 完整题库加载中的遮罩 */
+  function showBankProgress() {
+    var mask = document.getElementById('bankLoadMask');
+    if (!mask) {
+      mask = document.createElement('div');
+      mask.id = 'bankLoadMask';
+      mask.className = 'bank-load-mask';
+      mask.innerHTML = '<div class="bl-box">'
+        + '<div class="bl-spin"></div>'
+        + '<div class="bl-t" id="blTitle">正在加载题库…</div>'
+        + '<div class="bl-bar"><i id="blBar" style="width:0%"></i></div>'
+        + '<div class="bl-sub" id="blSub">首次需要下载约 17MB，请稍候</div>'
+        + '</div>';
+      document.body.appendChild(mask);
+    }
+    mask.hidden = false;
+    return mask;
+  }
+
+  function updateBankProgress(pct, loaded, total) {
+    var bar = document.getElementById('blBar');
+    var sub = document.getElementById('blSub');
+    if (bar) bar.style.width = Math.max(2, pct) + '%';
+    if (sub && total) {
+      sub.textContent = '已下载 ' + (loaded / 1048576).toFixed(1) + ' / '
+        + (total / 1048576).toFixed(1) + ' MB（' + pct + '%）';
+    }
+  }
+
+  function hideBankProgress() {
+    var mask = document.getElementById('bankLoadMask');
+    if (mask) mask.hidden = true;
+  }
+
+  /** 确保完整题库就绪后再执行动作 */
+  function withFullBank(fn) {
+    if (bank && bank.papers && bank.papers.length) { fn(); return; }
+    showBankProgress();
+    loadFullBank(function (pct, l, t) { updateBankProgress(pct, l, t); })
+      .then(function () {
+        hideBankProgress();
+        fn();
+      })
+      .catch(function (e) {
+        hideBankProgress();
+        toast('题库加载失败：' + (e && e.message ? e.message : '网络问题') + '，请刷新重试');
+      });
+  }
+
   function renderStart() {
-    var papers = sortPapers(bank.papers);
+    // 先用轻量索引渲染（约 220KB，秒开）
+    var mPapers = metaPapers();
+    var hasFull = bank && bank.papers && bank.papers.length;
+    var papers = sortPapers(hasFull ? bank.papers : mPapers);
+
+    // meta 还没到、完整题库也没有 → 显示骨架屏并触发加载
+    if (!hasFull && !mPapers.length) {
+      el.start.innerHTML = skeletonHTML(8);
+      loadMeta(function () { try { renderStart(); } catch (e) { } });
+      return;
+    }
+
     var h = '';
 
     if (!papers.length) {
@@ -5270,19 +5467,24 @@
   el.start.addEventListener('click', function (e) {
     var go = e.target.closest ? e.target.closest('[data-act="go"]') : null;
     if (!go) return;
-    var p = findPaper(go.getAttribute('data-id'));
-    if (!p) return;
+    var pid = go.getAttribute('data-id');
     var mode = go.getAttribute('data-mode');
-    var saved = loadSession();
-    if (mode !== 'analysis' && saved && findPaper(saved.p)) {
-      if (saved.p === p.id && saved.mode === mode) {
-        ses = saved;
-        resumeSession();
-        return;
+
+    // 需要完整题库才能答题：若还没加载，先显示进度条再加载
+    withFullBank(function () {
+      var p = findPaper(pid);
+      if (!p) { toast('没有找到这套试卷'); return; }
+      var saved = loadSession();
+      if (mode !== 'analysis' && saved && findPaper(saved.p)) {
+        if (saved.p === p.id && saved.mode === mode) {
+          ses = saved;
+          resumeSession();
+          return;
+        }
+        if (!window.confirm('开始新的答题会替换上次的进度。继续吗？')) return;
       }
-      if (!window.confirm('开始新的答题会替换上次的进度。继续吗？')) return;
-    }
-    startSession(p, mode);
+      startSession(p, mode);
+    });
   });
 
   /* ---------------- 顶部导航：错题重练 / 生词本 ---------------- */
@@ -5549,12 +5751,22 @@
     var pId = params.get('paper'), mode = params.get('mode'), fresh = params.get('fresh') === '1';
     ses = loadSession();
 
-    // 先取服务器题库文件；拿到后按同样规则再走一遍
-    if (bankSource !== 'file') {
-      fetchBankFile(function (ok) {
-        if (ok) bootInner(pId, mode, fresh);
-        else bootInner(pId, mode, fresh);   // 拿不到就用本地/空题库
-      });
+    // 分两种情况：
+    //   a) 带 ?paper= 直接进某套题 → 必须完整题库
+    //   b) 只是看列表/专项/错题等     → 用轻量索引（约 220KB）即可
+    if (pId) {
+      // 情况 a：直接进入某套试卷
+      if (bankSource !== 'file') {
+        fetchBankFile(function () { bootInner(pId, mode, fresh); });
+        return;
+      }
+      bootInner(pId, mode, fresh);
+      return;
+    }
+
+    // 情况 b：先加载轻量索引
+    if (!metaBank) {
+      loadMeta(function () { bootInner(pId, mode, fresh); });
       return;
     }
     bootInner(pId, mode, fresh);
