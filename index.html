@@ -8,17 +8,17 @@
 <link rel="stylesheet" href="assets/styles.css?v=20261218220000">
 <link rel="stylesheet" href="assets/newfeatures.css?v=20261218220000">
 <link rel="stylesheet" href="assets/panel.css?v=20261218220000">
-<link rel="stylesheet" href="assets/study.css?v=1">
-<script src="assets/gate.js?v=study1"></script>
+<script src="assets/gate.js?v=login3"></script>
 <script defer src="assets/deploy-config.js"></script>
 <script defer src="assets/core.js?v=20261217223814"></script>
 <script defer src="assets/exam.js?v=20261217223814"></script>
 <script defer src="assets/panel.js?v=study1"></script>
-<script defer src="assets/home.js?v=1"></script>
+<script defer src="assets/home.js?v=workbench1"></script>
 <link rel="stylesheet" href="assets/ui-features.css?v=1">
+<link rel="stylesheet" href="assets/study.css?v=login3">
 <link rel="stylesheet" href="assets/ink.css?v=1">
 </head>
-<body class="study-ui study-home">
+<body class="study-ui study-workbench study-home">
 <header class="study-nav">
   <div class="wrap study-nav-inner">
     <a class="study-brand" href="index.html">四六级刷题</a>
@@ -34,42 +34,53 @@
 </header>
 
 <main class="wrap study-main">
-  <section class="study-entry" aria-labelledby="studyTitle">
-    <h1 id="studyTitle">历年真题</h1>
-    <p id="studyDetail" aria-live="polite" hidden></p>
-    <div class="study-actions">
-      <a class="btn primary" id="studyPrimary" href="practice.html?goto=start">选一套真题</a>
-      <a class="study-link" id="studyLibrary" href="practice.html?goto=start" hidden>查看真题</a>
-    </div>
-  </section>
-
+  <h1 class="study-title">学习工作台</h1>
   <div class="study-grid">
-    <section class="study-section" id="reviewCard" aria-label="今日复习">
-      <div id="reviewMount"></div>
-    </section>
-    <section class="study-section" id="panelCard" aria-labelledby="panelTitle">
-      <div class="study-section-head"><h2 id="panelTitle">学习进度</h2><span>近 7 天</span></div>
-      <div id="panelMount"></div>
-    </section>
-  </div>
-
-  <details class="study-section study-marks" id="markCard">
-    <summary><h2>我的标记</h2><span id="mkCount"></span></summary>
-    <div class="mk-tabs" id="mkTabs" aria-label="标记类型">
-      <button type="button" class="mk-tab on" data-mk="no" aria-pressed="true">不懂<span class="n" id="mkN_no">0</span></button>
-      <button type="button" class="mk-tab" data-mk="imp" aria-pressed="false">重要<span class="n" id="mkN_imp">0</span></button>
+    <div class="study-papers">
+      <section class="study-resume" id="studyResume" aria-labelledby="studyTitle" hidden>
+        <div>
+          <h2 id="studyTitle">继续练习</h2>
+          <p id="studyDetail"></p>
+          <p class="study-resume-count" id="studyProgress"></p>
+        </div>
+        <a class="btn primary" id="studyPrimary" href="practice.html?goto=start">继续答题</a>
+      </section>
+      <section class="study-section study-latest" aria-labelledby="latestTitle">
+        <div class="study-section-head">
+          <h2 id="latestTitle">近期真题</h2>
+          <a class="study-link" href="practice.html?goto=start">查看全部真题</a>
+        </div>
+        <div id="studyLatest"><p class="study-paper-status" role="status">正在加载真题…</p></div>
+      </section>
     </div>
-    <div id="mkList" class="mk-list"></div>
-  </details>
+
+    <aside class="study-sidebar" aria-label="复习与学习进度">
+      <section class="study-section" id="reviewCard" aria-label="今日复习">
+        <div id="reviewMount"></div>
+      </section>
+      <section class="study-section" id="panelCard" aria-labelledby="panelTitle">
+        <div class="study-section-head"><h2 id="panelTitle">学习进度</h2><span>近 7 天</span></div>
+        <div id="panelMount"></div>
+      </section>
+
+      <details class="study-section study-marks" id="markCard">
+        <summary><h2>我的标记</h2><span id="mkCount"></span></summary>
+        <div class="mk-tabs" id="mkTabs" aria-label="标记类型">
+          <button type="button" class="mk-tab on" data-mk="no" aria-pressed="true">不懂<span class="n" id="mkN_no">0</span></button>
+          <button type="button" class="mk-tab" data-mk="imp" aria-pressed="false">重要<span class="n" id="mkN_imp">0</span></button>
+        </div>
+        <div id="mkList" class="mk-list"></div>
+      </details>
+    </aside>
+  </div>
 
   <footer class="study-footer">
     <span>学习记录保存在此浏览器</span>
     <a href="practice.html?goto=data">备份与恢复</a>
+    <button type="button" id="cetInkFab" class="btn ghost sm study-ink-button">页面批注</button>
     <span data-logout></span>
   </footer>
 </main>
-
-<button type="button" id="cetInkFab" class="cet-ink-fab" aria-label="批注模式" title="批注模式">✎</button>
 
 <script src="assets/ink.js?v=1"></script>
 </body>
