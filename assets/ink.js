@@ -1375,6 +1375,83 @@
     }
   }
 
+
+  /* ================================================================== *
+   * PASSTHROUGH 让批注模式下的按钮仍可点击
+   *   画布铺满全屏，但点到「可交互元素」时要把事件放行给下面的 DOM。
+   *   做法：pointerdown 时用 elementFromPoint 找到画布下面的元素，
+   *   如果是按钮/链接/输入框等，就临时把画布设为 pointer-events:none，
+   *   让浏览器原生处理这次点击，随后立刻恢复。
+   * ================================================================== */
+  var PASS_SELECTOR = [
+    'button', 'a', 'input', 'select', 'textarea', 'label',
+    'summary', '[role="button"]', '[data-act]', '[data-goto]',
+    '[data-act2]', '[data-pact]', '[contenteditable="true"]',
+    '.opt-btn', '.seg-chip', '.rp-btn', '.mk-tab', '.hint-toggle',
+    '.sheet-cell', '.sq', '.tab', '.btn'
+  ].join(',');
+
+  /** 判断一个元素是不是「应该放行的」控件 */
+  function isPassable(el) {
+    if (!el || !el.closest) return false;
+    var hit = el.closest(PASS_SELECTOR);
+    if (!hit) return false;
+    // 批注自己的工具栏不在此列（它层级更高，本来就点得到）
+    if (hit.closest('#inkBar')) return false;
+    return true;
+  }
+
+  /** 取画布下面那一层的元素（临时让画布不接收事件） */
+  function elementUnderCanvas(x, y) {
+    var cv = state.canvas;
+    if (!cv) return null;
+    var prev = cv.style.pointerEvents;
+    cv.style.pointerEvents = 'none';
+    var layer = document.getElementById('inkLayer');
+    var prevLayer = layer ? layer.style.pointerEvents : null;
+    if (layer) layer.style.pointerEvents = 'none';
+
+    var el = document.elementFromPoint(x, y);
+
+    cv.style.pointerEvents = prev;
+    if (layer) layer.style.pointerEvents = prevLayer;
+
+    return el;
+  }
+
+
+  /** 把点击转交给画布下面的控件（因为画布吃掉了原始事件） */
+  function forwardClick(el, srcEvent) {
+    if (!el) return;
+    // 找到真正可点的元素（可能是按钮内部的 span）
+    var target = el.closest ? (el.closest('button, a, input, select, textarea, label, summary, [role="button"], [data-act], [data-goto], .opt-btn, .seg-chip, .sq') || el) : el;
+
+    // 输入类：聚焦
+    var tag = (target.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      try { target.focus(); } catch (e) { }
+      if (tag === 'SELECT') {
+        try { target.click(); } catch (e) { }
+      }
+      return;
+    }
+
+    // 其余控件：派发完整点击序列
+    try {
+      var x = srcEvent.clientX, y = srcEvent.clientY;
+      var common = { bubbles: true, cancelable: true, view: window,
+                     clientX: x, clientY: y, button: 0, buttons: 0 };
+      target.dispatchEvent(new PointerEvent('pointerdown', Object.assign({}, common, { pointerId: 1, isPrimary: true })));
+      target.dispatchEvent(new MouseEvent('mousedown', common));
+      target.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, common, { pointerId: 1, isPrimary: true })));
+      target.dispatchEvent(new MouseEvent('mouseup', common));
+      target.dispatchEvent(new MouseEvent('click', common));
+    } catch (e) {
+      // 老浏览器退回到 el.click()
+      try { target.click(); } catch (e2) { }
+    }
+  }
+
   function bindCanvasEvents() {
     var cv = state.canvas;
     if (!cv || cv.__bound) return;
@@ -1384,6 +1461,17 @@
     // Pointer Events 一套搞定鼠标/触摸/触控笔
     cv.addEventListener('pointerdown', function (e) {
       if (!state.on) return;
+
+      // 点在按钮/链接/输入框上 → 不画，直接把点击转交给它
+      var under = elementUnderCanvas(e.clientX, e.clientY);
+      if (isPassable(under)) {
+        // 阻止画布继续处理，并手动派发一次点击给下面的控件
+        e.preventDefault();
+        e.stopPropagation();
+        forwardClick(under, e);
+        return;
+      }
+
       e.preventDefault();
       var cp = canvasPos(e);
 
@@ -1447,8 +1535,24 @@
     });
 
     // 阻止默认滚动/缩放干扰书写
-    cv.addEventListener('touchstart', function (e) { if (state.on) e.preventDefault(); }, { passive: false });
-    cv.addEventListener('touchmove', function (e) { if (state.on) e.preventDefault(); }, { passive: false });
+    cv.addEventListener('touchstart', function (e) {
+      if (!state.on) return;
+      var t = e.touches && e.touches[0];
+      if (t) {
+        var under2 = elementUnderCanvas(t.clientX, t.clientY);
+        if (isPassable(under2)) return;   // 放行
+      }
+      e.preventDefault();
+    }, { passive: false });
+    cv.addEventListener('touchmove', function (e) {
+      if (!state.on) return;
+      var t = e.touches && e.touches[0];
+      if (t) {
+        var under3 = elementUnderCanvas(t.clientX, t.clientY);
+        if (isPassable(under3)) return;
+      }
+      e.preventDefault();
+    }, { passive: false });
   }
 
   // 窗口尺寸变化时重算画布
