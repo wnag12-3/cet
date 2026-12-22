@@ -51,10 +51,7 @@
     wipeBackup: null,       // 清屏前的备份（供撤销恢复）
     dragText: null,         // 正在拖动的文字块
     barFolded: false,       // 工具栏是否收起
-    barPos: null,           // 工具栏拖动后的位置 {x,y}
-    off: null,              // 复用的离屏画布（半透明笔合成用）
-    raf: 0,                 // 合并重绘的 rAF 句柄
-    sizeRaf: 0              // 合并尺寸变化的 rAF 句柄
+    barPos: null            // 工具栏拖动后的位置 {x,y}
   };
 
   /* 可选字体（都在系统里，无需加载 web font） */
@@ -124,10 +121,56 @@
   }
 
   /** 当前页面的存储键 */
+  /** 当前所在「场景」——练习/列表/错题本/专项等，由 practice.js 设置 */
+  var currentScene = '';
+  /** 场景细节（比如「哪套卷、第几题」），让每道题有各自独立的批注 */
+  var currentDetail = '';
+
   function pageKey() {
     var loc = location.pathname.split('/').pop() || 'index.html';
     var qs = location.search || '';
-    return loc + qs;
+    // 把场景（视图）也当成分区键的一部分，
+    // 这样从练习页退回真题列表时，批注不会跑到列表上
+    var base = loc + qs + (currentScene ? '#' + currentScene : '');
+    return base + (currentDetail ? '@' + currentDetail : '');
+  }
+
+  /** 从 DOM 推断当前场景（首次打开批注时用） */
+  function detectScene() {
+    try {
+      if (document.getElementById('examView') && !document.getElementById('examView').hidden) return 'exam';
+      if (document.getElementById('resultView') && !document.getElementById('resultView').hidden) return 'result';
+      if (document.getElementById('wrongView') && !document.getElementById('wrongView').hidden) return 'wrong';
+      if (document.getElementById('vocabView') && !document.getElementById('vocabView').hidden) return 'vocab';
+      if (document.getElementById('specialView') && !document.getElementById('specialView').hidden) return 'special';
+      if (document.getElementById('startView') && !document.getElementById('startView').hidden) return 'start';
+    } catch (e) { }
+    return location.pathname.split('/').pop() || 'index.html';
+  }
+
+  /** 切换场景时：重载批注、重算画布 */
+  function switchScene(scene, detail) {
+    detail = detail || '';
+    if (scene === currentScene && detail === currentDetail) return;
+    currentScene = scene;
+    currentDetail = detail;
+    if (!state.on) return;
+
+    // 先把画布擦干净，避免旧场景的批注残留
+    try {
+      if (state.ctx && state.canvas) {
+        state.ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
+      }
+    } catch (e) { }
+
+    state.strokes = loadStrokes();
+    state.wipeBackup = null;
+    state.dragText = null;
+    state.drawing = false;
+    closeEditor();
+
+    resize();      // 尺寸没变的话内部会 return，所以下面再强制重绘一次
+    redraw();
   }
 
   function loadStrokes() {
@@ -616,8 +659,7 @@
   function resize() {
     if (!state.canvas) return;
     var cv = state.canvas;
-    // 画布铺满整篇文档，像素数 = 宽 × 文档高 × dpr²；把 dpr 封顶在 2 控制显存/内存占用
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var dpr = window.devicePixelRatio || 1;
     state.dpr = dpr;
 
     // 画布铺满整个文档（不是视口），这样滚动时批注跟着内容一起走
@@ -643,33 +685,6 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     redraw();
-  }
-
-  /** 复用的离屏画布：避免每次重绘都新建一张整文档大小的 canvas */
-  function offscreen(w, h) {
-    if (!state.off) state.off = document.createElement('canvas');
-    var off = state.off;
-    if (off.width !== w) off.width = w;
-    if (off.height !== h) off.height = h;
-    return off;
-  }
-
-  /** 把同一帧内的多次重绘合并成一次（拖动文字块、半透明笔连续落笔时用） */
-  function scheduleRedraw() {
-    if (state.raf) return;
-    state.raf = requestAnimationFrame(function () {
-      state.raf = 0;
-      redraw();
-    });
-  }
-
-  /** 合并同一帧内的多次尺寸变化（ResizeObserver 会在内容每次变高时触发） */
-  function scheduleResize() {
-    if (state.sizeRaf) return;
-    state.sizeRaf = requestAnimationFrame(function () {
-      state.sizeRaf = 0;
-      if (state.on) resize();
-    });
   }
 
   /** 重放所有笔画（半透明笔分组合成，保证涂多遍不加深） */
@@ -702,11 +717,10 @@
     Object.keys(groups).forEach(function (gk) {
       var g = groups[gk];
 
-      // 离屏层（复用）：把该组所有笔画以不透明画在一起
-      var off = offscreen(W, H);
+      // 离屏层：把该组所有笔画以不透明画在一起
+      var off = document.createElement('canvas');
+      off.width = W; off.height = H;
       var octx = off.getContext('2d');
-      octx.setTransform(1, 0, 0, 1, 0, 0);
-      octx.clearRect(0, 0, W, H);
       octx.setTransform(dpr, 0, 0, dpr, 0, 0);
       octx.lineCap = 'round';
       octx.lineJoin = 'round';
@@ -769,10 +783,10 @@
     // 先把整条笔画以不透明画到离屏 canvas，再整体以固定 alpha 合成，
     // 这样同一笔里反复涂抹也不会越涂越深。
     var dpr = state.dpr || 1;
-    var off = offscreen(ctx.canvas.width, ctx.canvas.height);
+    var off = document.createElement('canvas');
+    off.width = ctx.canvas.width;
+    off.height = ctx.canvas.height;
     var octx = off.getContext('2d');
-    octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.clearRect(0, 0, off.width, off.height);
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     octx.lineCap = 'round';
     octx.lineJoin = 'round';
@@ -844,8 +858,8 @@
       ctx.stroke();
       ctx.restore();
     } else {
-      // 半透明笔：整层重绘，保证同一笔内不会叠加变深（按帧合并，避免每个 pointermove 都全量重绘）
-      scheduleRedraw();
+      // 半透明笔：整层重绘，保证同一笔内不会叠加变深
+      redraw();
     }
     state.last = p;
   }
@@ -1374,15 +1388,12 @@
     state.on = next;
 
     if (next) {
-      // 工具栏按需构建：首次开启批注时才拼 DOM、恢复导入字体
-      if (bar && !bar.firstChild) {
-        buildBar();
-        bindBar();
-      }
       layer.hidden = false;
       bar.hidden = false;
       document.body.classList.add('ink-on');
       initCanvas();
+      // 首次打开时先确定当前场景，保证读对那一组批注
+      if (!currentScene) currentScene = detectScene();
       state.strokes = loadStrokes();
       redraw();
       bindCanvasEvents();
@@ -1544,7 +1555,7 @@
         var dt = state.dragText;
         dt.t.x = cp[0] - dt.dx;
         dt.t.y = cp[1] - dt.dy;
-        scheduleRedraw();
+        redraw();
         return;
       }
       if (!state.drawing) return;
@@ -1592,10 +1603,16 @@
     }, { passive: false });
   }
 
-  // 窗口尺寸变化 / 内容高度变化（展开原文、切题、加载题库）时重算画布
-  window.addEventListener('resize', scheduleResize);
+  // 窗口尺寸变化时重算画布
+  window.addEventListener('resize', function () {
+    if (state.on) resize();
+  });
+
+  // 内容高度变化（展开原文 / 切题 / 加载题库）时重算画布
   if (window.ResizeObserver) {
-    var ro = new ResizeObserver(scheduleResize);
+    var ro = new ResizeObserver(function () {
+      if (state.on) resize();
+    });
     window.addEventListener('DOMContentLoaded', function () {
       try { ro.observe(document.body); } catch (e) { }
     });
@@ -1606,6 +1623,7 @@
     toggle: toggle,
     isOn: function () { return state.on; },
     clear: function () { state.strokes = []; redraw(); saveStrokes(); },
+    setScene: switchScene,
     fonts: function () { return CustomFonts.all(); },
     refreshFonts: function () {
       buildBar();
@@ -1633,10 +1651,31 @@
 
   loadCfg();
 
-  // DOM 就绪后只绑浮动入口；工具栏延迟到首次开启批注再构建，
-  // 省掉每个页面首屏的工具栏 DOM 和 IndexedDB 字体恢复开销。
-  window.addEventListener('DOMContentLoaded', bindFab);
-  if (document.readyState !== 'loading') bindFab();
+  // DOM 就绪后预建工具栏（隐藏）
+  window.addEventListener('DOMContentLoaded', function () {
+    // 先恢复已导入的字体（IndexedDB），再建工具栏
+    try {
+      CustomFonts.restore().then(function () {
+        buildBar();
+        var bar = document.getElementById('inkBar');
+        if (bar) bar.hidden = true;
+        bindBar();
+        bindFab();
+        // 若之前用的是导入字体，重建后确保它还选中
+        redraw();
+      }).catch(function () {
+        buildBar();
+        var bar = document.getElementById('inkBar');
+        if (bar) bar.hidden = true;
+        bindFab();
+      });
+    } catch (e) {
+      buildBar();
+      var bar2 = document.getElementById('inkBar');
+      if (bar2) bar2.hidden = true;
+      bindFab();
+    }
+  });
 
   /** 浮动入口（首页/设置页等没有顶栏按钮的页面） */
   function bindFab() {
@@ -1650,6 +1689,8 @@
     });
   }
 
-  // 若 DOM 已就绪也补一次入口绑定
-  if (document.readyState !== 'loading') bindFab();
+  // 若 DOM 已就绪也补一次
+  if (document.readyState !== 'loading') {
+    buildBar();
+  }
 })();
