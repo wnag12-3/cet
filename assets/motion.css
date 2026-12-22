@@ -1,0 +1,138 @@
+/* ==================================================================
+ * motion.css · impeccable animate 补充的过渡层
+ * 场景：Operate（刷题工具）——动效只服务反馈、状态与连续性，不做装饰
+ *
+ * 动效论点「作答的节拍」：
+ *   焦点时刻：判分结果落定（.fb 淡入上移 4px）——每题唯一的高光
+ *   连续性：换题时题目区轻推 3px，说明内容换了
+ *   状态确认：选项按压、选中胶囊滑块、折叠箭头翻转、进度条推进
+ *   时间：反馈 100–120ms，状态 180ms，面板入场 200ms；全部用快出缓停曲线
+ *   降级：prefers-reduced-motion 去掉位移与关键帧，保留透明度/颜色反馈
+ * ================================================================== */
+
+:root {
+  --ease-out-quint: cubic-bezier(.16, 1, .3, 1);
+  --dur-fast: .12s;
+  --dur-state: .18s;
+  --dur-panel: .2s;
+}
+
+/* ---------- 1) 判分反馈：每题一次的小入场 ---------- */
+@keyframes fbIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+.fb { animation: fbIn var(--dur-panel) var(--ease-out-quint) both; }
+
+/* ---------- 2) 换题：题目区轻推 ---------- */
+@keyframes qIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: none; }
+}
+#examView .ex-card.q-enter #qBox { animation: qIn var(--dur-panel) var(--ease-out-quint) both; }
+
+/* ---------- 3) 按压与状态反馈 ---------- */
+.btn,
+.opt-btn,
+.snum,
+.bbtn,
+.chip,
+.seg-chip {
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    transform var(--dur-fast) ease;
+}
+.btn:active:not([disabled]):not([aria-disabled="true"]) { transform: scale(.98); }
+.opt-btn:active:not(:disabled) { transform: scale(.992); }
+
+/* ---------- 4) 答题卡弹层：淡入 + 轻微放大（只在打开时；关闭不等待动画） ---------- */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to   { opacity: 1; transform: none; }
+}
+.modal:not([hidden]) { animation: fadeIn var(--dur-state) ease-out both; }
+.modal:not([hidden]) .modal-card { animation: modalIn var(--dur-state) var(--ease-out-quint) both; }
+
+/* ---------- 5) 首页「不懂 / 重要」选中胶囊滑动（位置由 home.js 量，动画在这里） ---------- */
+.mk-tabs { position: relative; }
+.mk-ind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: var(--pri);
+  pointer-events: none;
+  z-index: 0;
+  transition:
+    transform .22s var(--ease-out-quint),
+    width .22s var(--ease-out-quint),
+    height .22s var(--ease-out-quint),
+    opacity .15s ease;
+}
+.mk-tabs .mk-tab {
+  position: relative;
+  z-index: 1;
+  transition:
+    background-color var(--dur-state) ease,
+    border-color var(--dur-state) ease,
+    color var(--dur-state) ease;
+}
+/* 有滑块时，选中态文字交给滑块垫底；无 JS 时退回原来的实心胶囊 */
+.mk-tabs.has-ind .mk-tab.on {
+  background: transparent;
+  border-color: transparent;
+  color: #fff;
+}
+
+/* ---------- 6) 折叠箭头翻转 ---------- */
+.study-marks summary::after { transition: transform var(--dur-state) var(--ease-out-quint); }
+
+/* ---------- 7) 进度条推进（宽度变化小而稀疏，可接受） ---------- */
+.ex-prog i { transition: width .28s var(--ease-out-quint); }
+.lp-g-bar i, .rv-prog-bar i { transition: width .32s var(--ease-out-quint); }
+
+/* ---------- 8) 首页 / 设置页的浮动批注入口：悬停不再整体位移（只让阴影与内圈图标响应） ---------- */
+.cet-ink-fab { transition: box-shadow var(--dur-state) ease, background-color var(--dur-state) ease; }
+.cet-ink-fab:hover { box-shadow: 0 12px 30px rgba(0, 0, 0, .34), 0 2px 6px rgba(0, 0, 0, .16); }
+
+/* ---------- reduced motion：去掉位移 / 缩放 / 关键帧，保留透明度与颜色反馈 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .fb,
+  #examView .ex-card.q-enter #qBox,
+  .hint-box,
+  .word-card,
+  .sent-card,
+  .sel-bar,
+  .backup-tip,
+  .modal:not([hidden]),
+  .modal:not([hidden]) .modal-card,
+  .is-shake,
+  .sk-line,
+  .bl-spin,
+  .learnable .w.mk-flash,
+  .learnable .w-mini.mk-flash,
+  .vrow.hl-flash {
+    animation: none !important;
+  }
+  /* 关键帧被关掉后，用静态高亮保留“跳到这里了”的信息 */
+  .learnable .w.mk-flash,
+  .learnable .w-mini.mk-flash { background: rgba(255, 196, 61, .42); border-radius: 3px; }
+  .vrow.hl-flash { background: var(--accent-soft, #f4f8ff); }
+  .sk-line { background: #eef0f2; }
+  .bl-spin { border-top-color: var(--accent, #0066cc); opacity: .7; }
+  .study-marks summary::after { transition: none; }
+  .mk-ind { transition: none !important; }
+  .btn:active,
+  .opt-btn:active { transform: none; }
+  .cet-ink-fab,
+  .cet-ink-fab:hover,
+  .cet-ink-fab:active { transform: none !important; }
+  .toast {
+    transform: translate(-50%, 0) !important;
+    transition: opacity .15s linear;
+  }
+}

@@ -301,7 +301,7 @@
     var h = '';
 
     if (!panel.hasHistory) {
-      mount.innerHTML = '<p class="lp-empty">暂无练习记录</p>';
+      mount.innerHTML = '<p class="lp-empty">还没有练习记录。<a href="practice.html?goto=start">先做一套真题</a>，这里会显示近 7 天的答题量与正确率。</p>';
       return;
     }
 
@@ -388,7 +388,7 @@
     h += '</div>';
 
     if (list.total === 0) {
-      h += '<p class="rv-empty">暂无待复习内容</p>';
+      h += '<p class="rv-empty">暂无待复习内容。<a href="practice.html?goto=start">做几道题</a>，做错的题和查过的词会出现在这里。</p>';
       mount.innerHTML = h;
       return;
     }

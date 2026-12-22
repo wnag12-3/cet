@@ -485,3 +485,97 @@
   .sk-sub { display: none; }
   .sk-btns i { width: 44px; height: 26px; }
 }
+
+/* ================================================================== *
+ * 无障碍与响应式补丁（impeccable audit 修复）
+ * ================================================================== */
+
+/* 1) 分栏分隔条：命中区向两侧各扩 8px（约 26px 宽），触屏/键盘也能调 */
+#examView #exSplit .ex-gutter { touch-action: none; }
+#examView #exSplit .ex-gutter::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; left: -8px; right: -8px;
+}
+#examView #exSplit .ex-gutter:focus-visible {
+  outline: 2px solid var(--accent, var(--pri));
+  outline-offset: 2px;
+  background: rgba(0, 102, 204, .07);
+}
+
+/* 2) 分栏高度用动态视口，避免 iOS Safari 地址栏把底部遮住 */
+@supports (height: 100dvh) {
+  #examView #exSplit .ex-left,
+  #examView #exSplit .ex-right { max-height: calc(100dvh - 210px); }
+  .modal-card { max-height: 86dvh; }
+}
+
+/* 3) “上一题”首题不再用原生 disabled：保留可聚焦，点了给抖动反馈 */
+.qnav .btn[aria-disabled="true"] { opacity: .42; cursor: not-allowed; }
+@keyframes shakeX { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.is-shake { animation: shakeX .22s ease; }
+
+/* 4) 正文键盘查词：.learnable 可聚焦，←/→ 逐词移动，Enter 开词卡 */
+.learnable:focus { outline: none; }
+.learnable:focus-visible { outline: 2px solid var(--accent, var(--pri)); outline-offset: 4px; border-radius: 8px; }
+.w.kb-focus {
+  background: var(--accent-soft, var(--pri-soft));
+  box-shadow: 0 0 0 2px var(--accent, var(--pri));
+  border-radius: 3px;
+  color: var(--accent-deep, var(--pri-2));
+}
+
+/* 5) 小图标按钮扩大命中区（视觉不变，::after 撑到 44px 左右） */
+.wc-close, .sc-close, .sb-x, .sp-x, .modal-head .x { position: relative; }
+.wc-close::after, .sc-close::after, .sb-x::after, .sp-x::after, .modal-head .x::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+/* 6) 对比度：提高弱化态与悬停文字的可读性 */
+.opt-btn.dim { opacity: .72; }
+.hint-toggle:hover { color: #7a4d08; }
+.para-tag { color: var(--muted, #606065); }
+
+/* 7) 移动端触控目标不小于 44px */
+@media (pointer: coarse) {
+  .mk-tab { min-height: 44px; padding-inline: 16px; display: inline-flex; align-items: center; gap: 2px; }
+  .study-nav nav a { min-height: 44px; display: inline-flex; align-items: center; padding-block: 0; }
+}
+
+/* 8) 嵌套滚动区：边界不回传给整页（interactivity-15）+ 细滚动条（design-6） */
+#examView #exSplit .ex-left,
+#examView #exSplit .ex-right,
+.modal-card,
+.word-card,
+.sent-card {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(29, 29, 31, .22) transparent;
+}
+#examView #exSplit .ex-left::-webkit-scrollbar,
+#examView #exSplit .ex-right::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.word-card::-webkit-scrollbar,
+.sent-card::-webkit-scrollbar { width: 8px; height: 8px; }
+#examView #exSplit .ex-left::-webkit-scrollbar-thumb,
+#examView #exSplit .ex-right::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb,
+.word-card::-webkit-scrollbar-thumb,
+.sent-card::-webkit-scrollbar-thumb {
+  background: rgba(29, 29, 31, .20);
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+
+/* 9) 长标题渐隐 + 省略号，避免竖直切口（typography-2）
+ *    新版工作台的 .ex-ptitle 改为换行显示（study.css），这里只处理仍会被省略的 .qnav-mid */
+.qnav-mid {
+  -webkit-mask-image: linear-gradient(to right, #000 84%, transparent);
+  mask-image: linear-gradient(to right, #000 84%, transparent);
+}
+
+/* 10) 空状态里的行动链接 */
+.lp-empty a, .rv-empty a, .mk-empty a { color: var(--accent, var(--pri)); text-underline-offset: 3px; }
