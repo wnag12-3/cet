@@ -1,9 +1,8 @@
 /* ==================================================================
  * 访问门禁
  *
- * 用法：在每个页面的 <head> 里 defer 引入（未登录时的首帧隐藏由页面内联的
- *   html.gate-pending 规则完成，见各页面 <head>）：
- *   <script defer src="assets/gate.js"></script>
+ * 用法：在每个页面的 <head> 最前面引入
+ *   <script src="assets/gate.js"></script>
  *
  * 行为：
  *   - 未登录 → 用遮罩盖住整页，显示登录框
@@ -22,7 +21,7 @@
    * 换账号密码：算 hash('账号'+'\u0000'+'密码') 后替换下面的 EXPECT
    *   function hash(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))|0;}return String(h>>>0);}
    * ------------------------------------------------ */
-  var EXPECT = '516233045';   // 账号+密码联合哈希（明文不入库）
+  var EXPECT = '516233045';   // 账号 www123 + 密码 123456
 
   var KEY = 'cet_gate_v1';
 
@@ -274,7 +273,6 @@
   }
 
   function addLogout() {
-    injectCSS();   // 已登录用户从未经过 showLogin，这里补注入样式，避免“退出登录”退回浏览器默认按钮外观
     if (document.getElementById('gateOut')) return;
     var b = document.createElement('button');
     b.id = 'gateOut';
@@ -287,20 +285,17 @@
     (document.querySelector('[data-logout]') || document.body).appendChild(b);
   }
 
-  /* ---------------- 启动 ---------------- *
-   * 本文件以 defer 加载，不再阻塞首屏解析。
-   * 未登录时的首帧隐藏由页面 <head> 里的 gate-pending 类负责，
-   * 这里校验通过后移除它；校验失败则直接弹出登录层。
-   * ---------------------------------------- */
+  /* ---------------- 启动 ---------------- */
 
   function boot() {
     if (isAuthed()) {
-      document.documentElement.classList.remove('gate-pending');
       if (document.body) addLogout();
       else document.addEventListener('DOMContentLoaded', addLogout);
     } else {
+      // 立刻隐藏页面内容，防止内容闪现
+      document.documentElement.style.visibility = 'hidden';
       var show = function () {
-        document.documentElement.classList.remove('gate-pending');
+        document.documentElement.style.visibility = '';
         showLogin();
       };
       if (document.body) show();
