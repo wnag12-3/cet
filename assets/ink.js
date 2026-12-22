@@ -19,7 +19,7 @@
    *   - 荧光笔 / 马克笔：半透明，颜色淡淡的，文字清晰可读
    */
   var TOOLS = [
-    { key: 'pen',    name: '钢笔',   w: 2.2, alpha: 1,    comp: 'source-over' },
+    { key: 'pen',    name: '圆珠笔', w: 2.0, alpha: 1,    comp: 'source-over' },
     { key: 'pencil', name: '铅笔',   w: 1.6, alpha: 0.72, comp: 'source-over', dash: [2, 2] },
     { key: 'hiliter',name: '荧光笔', w: 18,  alpha: 0.26, comp: 'source-over' },
     { key: 'marker', name: '马克笔', w: 9,   alpha: 0.20, comp: 'source-over' },
@@ -47,7 +47,9 @@
     bold: false,
     italic: false,
     underline: false,
-    editing: null           // 正在编辑的文字块 id
+    editing: null,          // 正在编辑的文字块 id
+    wipeBackup: null,       // 清屏前的备份（供撤销恢复）
+    dragText: null          // 正在拖动的文字块
   };
 
   /* 可选字体（都在系统里，无需加载 web font） */
@@ -899,7 +901,8 @@
     // 操作
     h += '<div class="ik-acts">';
     h += '<button type="button" class="ik-act" data-ik-act="undo" aria-label="撤销">↶<span>撤销</span></button>';
-    h += '<button type="button" class="ik-act" data-ik-act="clear" aria-label="清空">🗑<span>清空</span></button>';
+    h += '<button type="button" class="ik-act ik-wipe" data-ik-act="wipe" aria-label="清屏">⧉<span>清屏</span></button>';
+    h += '<button type="button" class="ik-act" data-ik-act="clear" aria-label="清空本页并删除">🗑<span>清空</span></button>';
     h += '<button type="button" class="ik-act" data-ik-act="save" aria-label="保存">⤓<span>保存</span></button>';
     h += '<button type="button" class="ik-act ik-exit" data-ik-act="exit" aria-label="退出批注">✕<span>退出</span></button>';
     h += '</div>';
@@ -910,7 +913,7 @@
 
   function iconSVG(key) {
     var s = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">';
-    if (key === 'pen') return s + '<path d="M3 21l3.5-1 11-11a2.5 2.5 0 0 0-3.5-3.5l-11 11L3 21z"/><path d="M14.5 6.5l3 3"/></svg>';
+    if (key === 'pen') return s + '<path d="M4 20l1.5-4.5 9.5-9.5a2.1 2.1 0 0 1 3 3L8.5 18.5 4 20z"/><path d="M13.5 5.5l3 3"/><circle cx="6.2" cy="17.8" r="1"/></svg>';
     if (key === 'pencil') return s + '<path d="M4 20l2-6 9-9 4 4-9 9-6 2z"/><path d="M15 5l4 4"/><path d="M4 20l2.5-.6"/></svg>';
     if (key === 'hiliter') return s + '<path d="M6 15l6-6 5 5-6 6H6v-5z"/><path d="M12 9l3-3a2 2 0 0 1 3 3l-3 3"/><path d="M3 21h10"/></svg>';
     if (key === 'marker') return s + '<rect x="7" y="3" width="7" height="8" rx="1.4"/><path d="M8.5 11v4l2 2 2-2v-4"/><path d="M9 19h6"/></svg>';
@@ -919,12 +922,8 @@
     return s + '</svg>';
   }
 
-  function bindBar() {
-    var bar = document.getElementById('inkBar');
-    if (!bar) return;
-    // 注意：buildBar 每次会重建 innerHTML，所以这里每次都重新绑定
-    // （下拉/按钮都在新 DOM 上，旧的 __bound 标记已随之销毁）
-
+  /** 每次 innerHTML 重建后，重新绑定下拉 / 文件输入 */
+  function bindBarControls(bar) {
     // 字体下拉
     var fSel = bar.querySelector('#ikFontFamily');
     if (fSel) {
@@ -965,6 +964,25 @@
         fileInput.value = '';
       });
     }
+
+  }
+
+  function bindBar() {
+    var bar = document.getElementById('inkBar');
+    if (!bar) return;
+
+    // bar 元素本身始终是同一个（只换 innerHTML），
+    // 所以 click 监听只绑一次，否则会叠加导致一次点击执行多次。
+    if (bar.__clickBound) {
+      // 已绑过：只重新绑「下拉」和「文件输入」这类 innerHTML 重建后失效的控件
+      bindBarControls(bar);
+      return;
+    }
+    bar.__clickBound = true;
+
+    // 首次也要绑控件
+    bindBarControls(bar);
+
 
     bar.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('button') : null;
@@ -1043,7 +1061,27 @@
         return;
       }
       var act = t.getAttribute('data-ik-act');
-      if (act === 'undo') {
+      if (act === 'wipe') {
+        // 清屏：立刻清掉整页，不弹确认；保留一份以便撤销
+        if (!state.strokes.length) {
+          toast('当前没有内容');
+          return;
+        }
+        state.wipeBackup = state.strokes.slice();
+        state.strokes = [];
+        redraw();
+        saveStrokes();
+        toast('已清屏（可点撤销恢复）');
+      } else if (act === 'undo') {
+        // 清屏后的撤销 = 恢复内容
+        if (!state.strokes.length && state.wipeBackup && state.wipeBackup.length) {
+          state.strokes = state.wipeBackup;
+          state.wipeBackup = null;
+          redraw();
+          saveStrokes();
+          toast('已恢复');
+          return;
+        }
         if (state.strokes.length) {
           state.strokes.pop();
           redraw();
@@ -1055,6 +1093,7 @@
         if (!state.strokes.length) return;
         if (window.confirm('清空本页所有批注？')) {
           state.strokes = [];
+          state.wipeBackup = null;
           redraw();
           saveStrokes();
         }
