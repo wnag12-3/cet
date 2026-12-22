@@ -13,9 +13,9 @@
 <script defer src="assets/core.js?v=20261217223814"></script>
 <script defer src="assets/exam.js?v=20261217223814"></script>
 <script defer src="assets/panel.js?v=study1"></script>
-<script defer src="assets/home.js?v=workbench1"></script>
+<script defer src="assets/home.js?v=today2"></script>
 <link rel="stylesheet" href="assets/ui-features.css?v=1">
-<link rel="stylesheet" href="assets/study.css?v=login3">
+<link rel="stylesheet" href="assets/study.css?v=today2">
 <link rel="stylesheet" href="assets/ink.css?v=1">
 </head>
 <body class="study-ui study-workbench study-home">
@@ -35,29 +35,41 @@
 
 <main class="wrap study-main">
   <h1 class="study-title">学习工作台</h1>
+  <section class="study-today" id="studyToday" aria-labelledby="studyTodayTitle" hidden>
+    <div>
+      <h2 id="studyTodayTitle">今天先做</h2>
+      <p class="study-today-detail">
+        <strong id="studyDetail"></strong>
+        <span id="studyProgress" hidden></span>
+      </p>
+    </div>
+    <a class="btn primary" id="studyPrimary" href="practice.html?goto=start">开始练习</a>
+  </section>
+
   <div class="study-grid">
-    <div class="study-papers">
-      <section class="study-resume" id="studyResume" aria-labelledby="studyTitle" hidden>
-        <div>
-          <h2 id="studyTitle">继续练习</h2>
-          <p id="studyDetail"></p>
-          <p class="study-resume-count" id="studyProgress"></p>
-        </div>
-        <a class="btn primary" id="studyPrimary" href="practice.html?goto=start">继续答题</a>
-      </section>
-      <section class="study-section study-latest" aria-labelledby="latestTitle">
-        <div class="study-section-head">
-          <h2 id="latestTitle">近期真题</h2>
+    <section class="study-section study-review" id="reviewCard" aria-label="今日复习" tabindex="-1">
+      <p class="study-review-status" id="reviewStatus" role="status"></p>
+      <details class="study-review-completed" id="reviewCompleted" hidden>
+        <summary>今日复习已完成</summary>
+      </details>
+      <div id="reviewMount"></div>
+    </section>
+
+    <section class="study-section study-latest" aria-labelledby="latestTitle">
+      <div class="study-section-head">
+        <h2 id="latestTitle" tabindex="-1">近期真题</h2>
+        <div class="study-latest-controls">
+          <div class="paper-levels" id="studyLevels" role="group" aria-label="近期真题级别">
+            <button type="button" data-level="CET4" aria-pressed="true" aria-controls="studyLatest">四级</button>
+            <button type="button" data-level="CET6" aria-pressed="false" aria-controls="studyLatest">六级</button>
+          </div>
           <a class="study-link" href="practice.html?goto=start">查看全部真题</a>
         </div>
-        <div id="studyLatest"><p class="study-paper-status" role="status">正在加载真题…</p></div>
-      </section>
-    </div>
+      </div>
+      <div id="studyLatest"><p class="study-paper-status" role="status">正在加载真题…</p></div>
+    </section>
 
-    <aside class="study-sidebar" aria-label="复习与学习进度">
-      <section class="study-section" id="reviewCard" aria-label="今日复习">
-        <div id="reviewMount"></div>
-      </section>
+    <aside class="study-sidebar" aria-label="学习进度与标记">
       <section class="study-section" id="panelCard" aria-labelledby="panelTitle">
         <div class="study-section-head"><h2 id="panelTitle">学习进度</h2><span>近 7 天</span></div>
         <div id="panelMount"></div>
