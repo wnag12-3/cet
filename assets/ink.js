@@ -49,7 +49,9 @@
     underline: false,
     editing: null,          // 正在编辑的文字块 id
     wipeBackup: null,       // 清屏前的备份（供撤销恢复）
-    dragText: null          // 正在拖动的文字块
+    dragText: null,         // 正在拖动的文字块
+    barFolded: false,       // 工具栏是否收起
+    barPos: null            // 工具栏拖动后的位置 {x,y}
   };
 
   /* 可选字体（都在系统里，无需加载 web font） */
@@ -103,6 +105,8 @@
       if (typeof c.bold === 'boolean') state.bold = c.bold;
       if (typeof c.italic === 'boolean') state.italic = c.italic;
       if (typeof c.underline === 'boolean') state.underline = c.underline;
+      if (typeof c.barFolded === 'boolean') state.barFolded = c.barFolded;
+      if (c.barPos && typeof c.barPos.x === 'number') state.barPos = c.barPos;
     } catch (e) { }
   }
   function saveCfg() {
@@ -110,7 +114,8 @@
       localStorage.setItem(K_CFG, JSON.stringify({
         tool: state.tool, color: state.color, size: state.size,
         fontFamily: state.fontFamily, fontSize: state.fontSize,
-        bold: state.bold, italic: state.italic, underline: state.underline
+        bold: state.bold, italic: state.italic, underline: state.underline,
+        barFolded: state.barFolded, barPos: state.barPos
       }));
     } catch (e) { }
   }
@@ -351,6 +356,8 @@
     var r = state.canvas.getBoundingClientRect();
     var cx = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0].clientX);
     var cy = (e.clientY !== undefined) ? e.clientY : (e.touches && e.touches[0].clientY);
+    // 画布锚定在文档原点（absolute），rect 已包含滚动偏移，
+    // 相减得到的就是文档坐标，滚动后仍然正确
     return [cx - r.left, cy - r.top];
   }
 
@@ -441,9 +448,9 @@
     wrap.className = 'ink-text-editor';
     wrap.id = 'inkTextEditor';
 
-    // t.x / t.y 是「视口坐标」（pointer 的 clientX/Y 减去 canvas rect）。
-    // 用 fixed 定位时直接用视口坐标即可（position:fixed 跟随视口）。
-    wrap.style.position = 'fixed';
+    // 现在 canvas 锚定在文档原点（absolute 铺满全文），t.x / t.y 就是文档坐标。
+    // ink-layer 同样是 absolute 铺满全文，所以编辑框用 absolute 直接放即可。
+    wrap.style.position = 'absolute';
     wrap.style.left = t.x + 'px';
     wrap.style.top = t.y + 'px';
 
@@ -608,12 +615,25 @@
     var cv = state.canvas;
     var dpr = window.devicePixelRatio || 1;
     state.dpr = dpr;
-    var w = window.innerWidth;
-    var h = Math.max(document.documentElement.scrollHeight, window.innerHeight);
+
+    // 画布铺满整个文档（不是视口），这样滚动时批注跟着内容一起走
+    var w = document.documentElement.clientWidth || window.innerWidth;
+    var h = Math.max(
+      document.documentElement.scrollHeight,
+      document.body ? document.body.scrollHeight : 0,
+      window.innerHeight
+    );
+
+    var oldW = cv.width, oldH = cv.height;
+
+    // 尺寸没变就不重绘（避免滚动时反复清屏闪烁）
+    if (oldW === Math.floor(w * dpr) && oldH === Math.floor(h * dpr)) return;
+
     cv.width = Math.floor(w * dpr);
     cv.height = Math.floor(h * dpr);
     cv.style.width = w + 'px';
     cv.style.height = h + 'px';
+
     var ctx = state.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineCap = 'round';
@@ -749,9 +769,10 @@
 
   function pos(e) {
     var r = state.canvas.getBoundingClientRect();
-    var x = (e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0].clientX)) - r.left;
-    var y = (e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0].clientY)) - r.top;
-    return [x, y];
+    var cx = (e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0].clientX));
+    var cy = (e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0].clientY));
+    // 改用文档坐标：记录在画布内的绝对位置，滚动后依然对得上
+    return [cx - r.left, cy - r.top];
   }
 
   function startStroke(e) {
@@ -834,7 +855,20 @@
 
     var h = '';
 
-    // 顶部：颜色 + 粗细
+    /* 拖动把手 + 收起按钮 */
+    h += '<div class="ik-head" data-ik-drag="1">';
+    h += '<span class="ik-grip" title="拖动移动">⠿</span>';
+    h += '<span class="ik-title">批注</span>';
+    h += '<button type="button" class="ik-fold" data-ik-act2="fold" title="收起 / 展开">－</button>';
+    h += '</div>';
+
+    /* 收起后只显示的小圆点 */
+    h += '<button type="button" class="ik-mini" data-ik-act2="unfold" title="展开批注工具">✎</button>';
+
+    /* 主体 */
+    h += '<div class="ik-body">';
+
+    /* 第 1 行：颜色 + 粗细 */
     h += '<div class="ik-top">';
     h += '<div class="ik-colors">';
     COLORS.forEach(function (c) {
@@ -843,32 +877,15 @@
     });
     h += '</div>';
     h += '<div class="ik-sizes">';
-    [['细', 0], ['中', 1], ['粗', 2]].forEach(function (s) {
-      h += '<button type="button" class="ik-size' + (state.size === s[1] ? ' on' : '') + '"'
-        + ' data-ik-size="' + s[1] + '"><i style="width:' + (3 + s[1] * 4) + 'px;height:' + (3 + s[1] * 4) + 'px"></i>'
-        + '<span>' + s[0] + '</span></button>';
+    [['细', 0], ['中', 1], ['粗', 2]].forEach(function (sz) {
+      h += '<button type="button" class="ik-size' + (state.size === sz[1] ? ' on' : '') + '"'
+        + ' data-ik-size="' + sz[1] + '"><i style="width:' + (3 + sz[1] * 4) + 'px;height:' + (3 + sz[1] * 4) + 'px"></i>'
+        + '<span>' + sz[0] + '</span></button>';
     });
     h += '</div>';
     h += '</div>';
 
-    // 底部：工具
-    h += '<div class="ik-tools">';
-    TOOLS.forEach(function (t) {
-      h += '<button type="button" class="ik-tool' + (state.tool === t.key ? ' on' : '') + '"'
-        + ' data-ik-tool="' + t.key + '" aria-label="' + t.name + '">'
-        + iconSVG(t.key) + '<span>' + t.name + '</span></button>';
-    });
-    // 操作按钮和工具放在同一行（撤销 / 清屏 / 清空 / 保存 / 退出）
-    h += '<div class="ik-acts">';
-    h += '<button type="button" class="ik-act" data-ik-act="undo" title="撤销">↶<span>撤销</span></button>';
-    h += '<button type="button" class="ik-act ik-wipe" data-ik-act="wipe" title="清屏（可撤销恢复）">⧉<span>清屏</span></button>';
-    h += '<button type="button" class="ik-act" data-ik-act="clear" title="清空本页并删除记录">🗑<span>清空</span></button>';
-    h += '<button type="button" class="ik-act" data-ik-act="save" title="保存为图片">⤓<span>保存</span></button>';
-    h += '<button type="button" class="ik-act ik-exit" data-ik-act="exit" title="退出批注">✕<span>退出</span></button>';
-    h += '</div>';
-    h += '</div>';
-
-    // 字体面板（选文字工具时才显示）
+    /* 字体面板（文字工具时才显示） */
     h += '<div class="ik-font" id="ikFontPanel"' + (state.tool === 'text' ? '' : ' hidden') + '>';
     h += '<select class="ik-font-sel" id="ikFontFamily" aria-label="字体">';
     FONTS.forEach(function (f) {
@@ -876,7 +893,6 @@
         + (f.key === state.fontFamily ? ' selected' : '')
         + ' style="font-family:' + f.css + '">' + f.name + '</option>';
     });
-    // 导入的自定义字体
     var ufs = (typeof CustomFonts !== 'undefined') ? CustomFonts.all() : [];
     if (ufs.length) {
       h += '<optgroup label="我导入的字体">';
@@ -889,15 +905,13 @@
       h += '</optgroup>';
     }
     h += '</select>';
-    // 导入字体按钮
     h += '<button type="button" class="ik-fmt ik-import" data-ik-act2="importFont" title="导入字体文件（.ttf / .otf / .woff）">+</button>';
-    // 选中导入字体时显示删除按钮
     if (state.fontFamily && state.fontFamily.indexOf('uf:') === 0) {
       h += '<button type="button" class="ik-fmt ik-delfont" data-ik-act2="delFont" title="删除这个字体">−</button>';
     }
     h += '<input type="file" id="ikFontFile" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>';
     h += '<select class="ik-font-size" id="ikFontSize" aria-label="字号">';
-    [12, 14, 16, 18, 20, 24, 28, 32, 40, 48].forEach(function (n) {
+    [12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48].forEach(function (n) {
       h += '<option value="' + n + '"' + (n === state.fontSize ? ' selected' : '') + '>' + n + '</option>';
     });
     h += '</select>';
@@ -906,8 +920,30 @@
     h += '<button type="button" class="ik-fmt' + (state.underline ? ' on' : '') + '" data-ik-fmt="underline" title="下划线"><u>U</u></button>';
     h += '</div>';
 
+    /* 第 2 行：工具 + 操作（同一行，可横向滚动） */
+    h += '<div class="ik-tools">';
+    TOOLS.forEach(function (t) {
+      h += '<button type="button" class="ik-tool' + (state.tool === t.key ? ' on' : '') + '"'
+        + ' data-ik-tool="' + t.key + '" aria-label="' + t.name + '">'
+        + iconSVG(t.key) + '<span>' + t.name + '</span></button>';
+    });
+    h += '<span class="ik-sep"></span>';
+    h += '<button type="button" class="ik-tool ik-tool-act" data-ik-act="undo" aria-label="撤销">'
+      + iconSVG('undo') + '<span>撤销</span></button>';
+    h += '<button type="button" class="ik-tool ik-tool-act ik-tool-wipe" data-ik-act="wipe" aria-label="清屏">'
+      + iconSVG('wipe') + '<span>清屏</span></button>';
+    h += '<button type="button" class="ik-tool ik-tool-act" data-ik-act="save" aria-label="保存">'
+      + iconSVG('save') + '<span>保存</span></button>';
+    h += '<button type="button" class="ik-tool ik-tool-act ik-tool-exit" data-ik-act="exit" aria-label="退出">'
+      + iconSVG('close') + '<span>退出</span></button>';
+    h += '</div>';
+
+    h += '</div>';  /* ik-body */
 
     bar.innerHTML = h;
+
+    /* 恢复折叠 / 位置 */
+    applyBarState(bar);
     bindBar();
   }
 
@@ -919,11 +955,121 @@
     if (key === 'marker') return s + '<rect x="7" y="3" width="7" height="8" rx="1.4"/><path d="M8.5 11v4l2 2 2-2v-4"/><path d="M9 19h6"/></svg>';
     if (key === 'eraser') return s + '<path d="M8 19l-4-4a2 2 0 0 1 0-2.8l7-7a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8l-5 5H8z"/><path d="M10 8l6 6"/>' + '</svg>';
     if (key === 'text') return s + '<path d="M5 5h14"/><path d="M12 5v14"/><path d="M9 19h6"/>' + '</svg>';
+    if (key === 'undo') return s + '<path d="M4 9h9a5 5 0 0 1 0 10h-3"/><path d="M8 5L4 9l4 4"/></svg>';
+    if (key === 'wipe') return s + '<path d="M3 8h18"/><path d="M6 8l1 11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-11"/><path d="M9 8V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v3"/><path d="M10 12l4 4"/><path d="M14 12l-4 4"/></svg>';
+    if (key === 'save') return s + '<path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
+    if (key === 'close') return s + '<path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
     return s + '</svg>';
   }
 
+  /** 应用折叠状态与位置 */
+  function applyBarState(bar) {
+    bar = bar || document.getElementById('inkBar');
+    if (!bar) return;
+    bar.classList.toggle('ik-folded', !!state.barFolded);
+    var head = bar.querySelector('.ik-head');
+    var fold = bar.querySelector('.ik-fold');
+    if (fold) fold.textContent = state.barFolded ? '＋' : '－';
+    if (state.barPos && typeof state.barPos.x === 'number') {
+      bar.style.left = state.barPos.x + 'px';
+      bar.style.top = state.barPos.y + 'px';
+      bar.style.right = 'auto';
+      bar.style.bottom = 'auto';
+      bar.style.transform = 'none';
+    }
+  }
+
+  /** 让工具栏回到默认位置 */
+  function resetBarPos() {
+    state.barPos = null;
+    var bar = document.getElementById('inkBar');
+    if (!bar) return;
+    bar.style.left = '';
+    bar.style.top = '';
+    bar.style.right = '';
+    bar.style.bottom = '';
+    bar.style.transform = '';
+  }
+
   /** 每次 innerHTML 重建后，重新绑定下拉 / 文件输入 */
+  /* ================================================================== *
+   * BAR_DRAG 工具栏拖动 + 折叠
+   * ================================================================== */
   function bindBarControls(bar) {
+    // ---- 折叠按钮 ----
+    var foldBtn = bar.querySelector('.ik-fold');
+    if (foldBtn && !foldBtn.__bound) {
+      foldBtn.__bound = true;
+      foldBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        state.barFolded = !state.barFolded;
+        saveCfg();
+        applyBarState(bar);
+      });
+    }
+    // ---- 收起后的小圆点 ----
+    var mini = bar.querySelector('.ik-mini');
+    if (mini && !mini.__bound) {
+      mini.__bound = true;
+      mini.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        state.barFolded = false;
+        saveCfg();
+        applyBarState(bar);
+      });
+    }
+
+    // ---- 拖动把手 ----
+    var head = bar.querySelector('.ik-head');
+    if (head && !head.__bound) {
+      head.__bound = true;
+      var drag = null;
+      head.addEventListener('pointerdown', function (e) {
+        // 点的是按钮就不拖
+        if (e.target.closest && e.target.closest('button[data-ik-act2]')) return;
+        e.preventDefault();
+        var r = bar.getBoundingClientRect();
+        drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        head.setPointerCapture(e.pointerId);
+        bar.classList.add('ik-dragging');
+      });
+      head.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        e.preventDefault();
+        var x = e.clientX - drag.dx;
+        var y = e.clientY - drag.dy;
+        // 限制在视口内
+        var bw = bar.offsetWidth, bh = bar.offsetHeight;
+        x = Math.max(4, Math.min(window.innerWidth - bw - 4, x));
+        y = Math.max(4, Math.min(window.innerHeight - bh - 4, y));
+        bar.style.left = x + 'px';
+        bar.style.top = y + 'px';
+        bar.style.right = 'auto';
+        bar.style.bottom = 'auto';
+        bar.style.transform = 'none';
+        state.barPos = { x: x, y: y };
+      });
+      head.addEventListener('pointerup', function (e) {
+        if (!drag) return;
+        drag = null;
+        bar.classList.remove('ik-dragging');
+        saveCfg();
+      });
+      head.addEventListener('pointercancel', function () {
+        drag = null;
+        bar.classList.remove('ik-dragging');
+      });
+      // 双击把手 = 复位
+      head.addEventListener('dblclick', function (e) {
+        if (e.target.closest && e.target.closest('button[data-ik-act2]')) return;
+        resetBarPos();
+        saveCfg();
+        toast('工具栏已复位');
+      });
+    }
+
     // 字体下拉
     var fSel = bar.querySelector('#ikFontFamily');
     if (fSel) {
@@ -1244,6 +1390,16 @@
   window.addEventListener('resize', function () {
     if (state.on) resize();
   });
+
+  // 内容高度变化（展开原文 / 切题 / 加载题库）时重算画布
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(function () {
+      if (state.on) resize();
+    });
+    window.addEventListener('DOMContentLoaded', function () {
+      try { ro.observe(document.body); } catch (e) { }
+    });
+  }
 
   // 全局 API
   window.CETInk = {
