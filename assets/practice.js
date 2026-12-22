@@ -1509,39 +1509,9 @@
 
   /* ------------------------------ 视图切换 ------------------------------ */
 
-  /* ================================================================== *
-   * 批注入口：非练习视图显示浮动按钮
-   * ================================================================== */
-  function ensureInkFab() {
-    var fab = document.getElementById('cetInkFab');
-    if (!fab) {
-      fab = document.createElement('button');
-      fab.type = 'button';
-      fab.id = 'cetInkFab';
-      fab.className = 'cet-ink-fab';
-      fab.setAttribute('aria-label', '批注模式');
-      fab.title = '批注模式';
-      fab.textContent = '✎';
-      document.body.appendChild(fab);
-      fab.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (window.CETInk) window.CETInk.toggle();
-      });
-    }
-    return fab;
-  }
-
-  /** 根据当前视图决定浮动按钮是否显示 */
-  function syncInkFab(view) {
-    var fab = ensureInkFab();
-    if (!fab) return;
-    // 练习视图有顶栏按钮，不用浮动；其他视图显示浮动
-    fab.hidden = (view === 'exam' || view === 'result');
-  }
-
   function showView(name) {
-    try { syncInkFab(name); } catch (e) { }
+    // 答题时使用题目顶栏的批注入口。
+    document.getElementById('cetInkFab').hidden = name === 'exam' || name === 'result';
     el.start.hidden = name !== 'start';
     el.exam.hidden = name !== 'exam';
     el.result.hidden = name !== 'result';
@@ -1549,8 +1519,14 @@
     if (el.vocab) el.vocab.hidden = name !== 'vocab';
     if (el.special) el.special.hidden = name !== 'special';
     if (el.data) el.data.hidden = name !== 'data';
+    var current = name;
+    if (name === 'exam' || name === 'result') {
+      var context = name === 'exam' ? ses : lastResult;
+      current = context && (context.specialMode || context.special) ? 'special'
+        : (context && context.wrongMode ? 'wrong' : 'start');
+    }
     document.querySelectorAll('.study-nav [data-goto]').forEach(function (link) {
-      if (link.dataset.goto === name) link.setAttribute('aria-current', 'page');
+      if (link.dataset.goto === current) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
@@ -1583,7 +1559,7 @@
     var h = '<article class="paper start-paper" data-id="' + esc(p.id) + '">';
     h += '<div class="p-head"><div class="p-main">';
     h += '<h3 class="p-title">' + esc(p.title) + '</h3>';
-    h += '<div class="p-meta">' + esc(meta.join(' · ')) + '</div></div>';
+    h += '<div class="p-meta">' + meta.map(function (item) { return '<span>' + esc(item) + '</span>'; }).join('') + '</div></div>';
     h += '<div class="p-actions">';
     h += '<button type="button" class="btn primary sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="practice">练习</button>';
     h += '<button type="button" class="btn ghost sm" data-act="go" data-id="' + esc(p.id) + '" data-mode="mock">模考</button>';
@@ -2368,6 +2344,7 @@
    * ================================================================== */
   var metaBank = null;        // { papers:[...] }，只有元信息
   var metaLoading = false;
+  var metaFailed = false;
   var metaWaiters = [];
   var fullBankPromise = null; // 完整题库的加载 Promise（复用）
 
@@ -2416,14 +2393,14 @@
     fetch(metaUrl() + '?v=' + Date.now(), { cache: 'force-cache' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
+        metaFailed = !(j && Array.isArray(j.papers));
         metaBank = (j && Array.isArray(j.papers)) ? j : { papers: [] };
-        metaLoading = false;
-        var ws = metaWaiters.slice();
-        metaWaiters = [];
-        ws.forEach(function (f) { try { f(metaBank); } catch (e) { } });
       })
       .catch(function () {
+        metaFailed = true;
         metaBank = { papers: [] };
+      })
+      .then(function () {
         metaLoading = false;
         var ws = metaWaiters.slice();
         metaWaiters = [];
@@ -2655,18 +2632,21 @@
     var papers = sortPapers(hasFull ? bank.papers : mPapers);
 
     // meta 还没到、完整题库也没有 → 显示骨架屏并触发加载
-    if (!hasFull && !mPapers.length) {
-      el.start.innerHTML = skeletonHTML(8);
-      loadMeta(function () { try { renderStart(); } catch (e) { } });
+    if (!hasFull && !metaBank) {
+      el.start.innerHTML = '<div role="status" aria-label="正在加载真题">' + skeletonHTML(8) + '</div>';
+      loadMeta(renderStart);
       return;
     }
 
-    var h = '';
+    var h = '<section class="paper-library" aria-labelledby="paperLibraryTitle">';
+    h += '<div class="paper-library-head"><h1 class="study-title" id="paperLibraryTitle" tabindex="-1">历年真题</h1>';
+    if (papers.length) h += '<span class="paper-library-count">共 ' + papers.length + ' 套</span>';
+    h += '</div>';
 
     if (!papers.length) {
-      h += '<section class="card"><div class="empty"><b>题库还是空的</b>先去题库管理页导入 JSON / CSV / Excel 题库，再回来刷题。'
-        + '<div style="margin-top:12px"><a class="btn primary" href="index.html">去导入题库</a></div></div></section>';
-      el.start.innerHTML = h;
+      var message = metaFailed ? '真题加载失败，请重试。' : '题库中暂时没有试卷。';
+      el.start.innerHTML = h + '<div class="paper-list-empty"><p role="status">' + message + '</p>'
+        + '<button type="button" class="btn ghost" data-act="retry-papers">重试</button></div></section>';
       return;
     }
 
@@ -2700,13 +2680,11 @@
       return k === ui.startSession;
     });
 
-    h += '<section class="card paper-list-card">';
-    h += '<div class="card-head"><h2>历年真题</h2><span class="hint">' + papers.length + ' 套</span></div>';
     var saved = loadSession();
     var unfinished = saved && findPaper(saved.p);
     if (unfinished) {
-      h += '<div class="paper-resume"><a class="study-link" href="practice.html?paper=' + encodeURIComponent(saved.p)
-        + '&mode=' + encodeURIComponent(saved.mode) + '">继续答题</a><span class="hint"> · ' + esc(unfinished.title) + '</span></div>';
+      h += '<div class="paper-resume"><span>' + esc(unfinished.title) + '</span><a class="study-link" href="practice.html?paper='
+        + encodeURIComponent(saved.p) + '&mode=' + encodeURIComponent(saved.mode) + '">继续答题</a></div>';
     }
 
     function filter(key, label, values, current) {
@@ -2718,24 +2696,41 @@
       return html + '</select></label>';
     }
 
-    var levels = [['ALL', '全部'], ['CET4', '四级']];
-    if (papers.some(function (p) { return p.level === 'CET6'; })) levels.push(['CET6', '六级']);
+    var levels = [['ALL', '全部'], ['CET4', '四级'], ['CET6', '六级']];
     var yearOptions = [['ALL', '全部年份']].concat(years.map(function (y) { return [y, y + ' 年']; }));
     var sessionOptions = [['ALL', '全部场次']].concat(sessions.map(function (item) {
       return [item.key, item.year + ' 年 ' + item.month + ' 月'];
     }));
 
-    h += '<div class="paper-filters">';
-    h += filter('level', '级别', levels, ui.startLevel);
+    h += '<div class="paper-filters"><div class="paper-level-filter">';
+    h += '<span id="paperLevelLabel">级别</span><div class="paper-levels" role="group" aria-labelledby="paperLevelLabel">';
+    levels.forEach(function (level) {
+      h += '<button type="button" data-paper-level="' + level[0] + '" aria-pressed="'
+        + (level[0] === ui.startLevel) + '">' + level[1] + '</button>';
+    });
+    h += '</div></div>';
     h += filter('year', '年份', yearOptions, ui.startYear);
     h += filter('session', '场次', sessionOptions, ui.startSession);
     h += '</div>';
-    if (list.length !== papers.length) h += '<p class="hint">筛选结果：' + list.length + ' 套</p>';
+    var hasFilters = ui.startLevel !== 'ALL' || ui.startYear !== 'ALL' || ui.startSession !== 'ALL';
+    if (hasFilters) {
+      h += '<div class="paper-filter-result"><span role="status">找到 ' + list.length + ' 套试卷</span>'
+        + '<button type="button" class="btn ghost sm" data-act="reset-filters">清除筛选</button></div>';
+    }
 
     if (!list.length) {
-      h += '<div class="empty"><b>这个筛选下没有试卷</b>换一个年份或场次试试，或去题库管理页导入更多试卷。</div>';
+      h += '<div class="paper-list-empty"><p>这个筛选下没有试卷</p></div>';
     } else {
-      h += '<div class="plist">' + list.map(startPaperHTML).join('') + '</div>';
+      var groups = new Map();
+      list.forEach(function (paper) {
+        var heading = paper.year && paper.month ? paper.year + ' 年 ' + paper.month + ' 月' : '未标注场次';
+        if (!groups.has(heading)) groups.set(heading, []);
+        groups.get(heading).push(paper);
+      });
+      groups.forEach(function (group, heading) {
+        h += '<section class="paper-group"><h2 class="paper-group-title">' + esc(heading) + '</h2>'
+          + '<div class="plist">' + group.map(startPaperHTML).join('') + '</div></section>';
+      });
     }
     h += '</section>';
     el.start.innerHTML = h;
@@ -3211,6 +3206,7 @@
       var switched = syncSplitTargets();
       if (switched) {
         // 切到另一套容器：把两边都清空，防止旧内容残留
+        ui.passageKey = null;
         var pbA = document.getElementById('passageBox');
         var qbA = document.getElementById('qBox');
         var pbB = document.getElementById('passageBoxSingle');
@@ -3259,10 +3255,10 @@
     h += '<button type="button" class="btn ghost sm" data-act="exit">退出</button>';
     var tagLabel = wrongMode ? '错题重练' : (specialMode ? '专项练习' : MODE_LABEL[ses.mode]);
     var tagCls = wrongMode ? 'wrong' : (specialMode ? 'special' : ses.mode);
-    h += '<div class="ex-title"><span class="mode-tag ' + tagCls + '">' + tagLabel + '</span><span class="ex-ptitle">' + esc(paper.title) + '</span></div>';
+    h += '<div class="ex-title"><h1 class="ex-ptitle">' + esc(paper.title) + '</h1><span class="mode-tag ' + tagCls + '">' + tagLabel + '</span></div>';
     h += '<div class="ex-right">';
-    if (ses.mode === 'mock') h += '<span class="ex-timer' + (left <= 300 ? ' low' : '') + '" id="timer">' + X.fmtTime(left) + '</span>';
-    h += '<span class="ex-count">' + (ses.idx + 1) + ' / ' + n + '</span>';
+    if (ses.mode === 'mock') h += '<span class="ex-timer' + (left <= 300 ? ' low' : '') + '" id="timer" role="timer" aria-label="剩余时间">' + X.fmtTime(left) + '</span>';
+    h += '<span class="ex-count">第 ' + (ses.idx + 1) + ' / ' + n + ' 题</span>';
     h += '<button type="button" class="btn ghost sm" data-act="ink" aria-pressed="false">批注</button>';
     h += '<button type="button" class="btn ghost sm" data-act="side">本篇解析</button>';
     h += '<button type="button" class="btn ghost sm" data-act="sheet">' + (analysis ? '题目导航' : '答题卡') + '</button>';
@@ -3278,8 +3274,7 @@
     var n = paper.questions.length;
     var last = ses.idx === n - 1;
     var h = '<button type="button" class="btn ghost" data-act="prev"' + (ses.idx === 0 ? ' disabled' : '') + '>上一题</button>';
-    var navLabel = ses.wrongMode ? '错题重练' : (ses.specialMode ? '专项练习' : MODE_LABEL[ses.mode]);
-    h += '<div class="qnav-mid">' + navLabel + ' · 第 ' + (ses.idx + 1) + ' / ' + n + ' 题</div>';
+    h += '<div class="qnav-mid">第 ' + (ses.idx + 1) + ' / ' + n + ' 题</div>';
     if (last) {
       if (ses.mode === 'analysis') h += '<button type="button" class="btn primary" data-act="backStart">返回列表</button>';
       else h += '<button type="button" class="btn primary" data-act="finish">' + (ses.mode === 'mock' ? '交卷' : (ses.wrongMode ? '完成重练' : (ses.specialMode ? '完成专项' : '完成练习'))) + '</button>';
@@ -4745,8 +4740,9 @@
     var wasOn = document.getElementById('exSplit') && !document.getElementById('exSplit').hidden;
     var nowOn = useSplit();
     if (wasOn !== nowOn) {
-      syncSplitTargets();
       try { renderExam(); } catch (e) { }
+    } else if (wasOn) {
+      applySplitRatio();
     }
   }
 
@@ -4978,15 +4974,18 @@
 
   function optBtnHTML(kind, letter, text, picked, answer, revealed) {
     var cls = kind + ' opt-btn';
+    var status = '';
     if (revealed) {
-      if (letter === answer) cls += ' good';
-      else if (picked === letter) cls += ' bad';
+      if (letter === answer) { cls += ' good'; status = '正确答案'; }
+      else if (picked === letter) { cls += ' bad'; status = '选错'; }
       else cls += ' dim';
     } else if (picked === letter) {
       cls += ' sel';
+      status = '已选';
     }
     return '<button type="button" class="' + cls + '" data-act="pick" data-v="' + letter + '" aria-pressed="' + (picked === letter ? 'true' : 'false') + '"' + (revealed ? ' disabled' : '') + '>'
-      + '<span class="ltr">' + letter + '</span>' + (text ? '<span class="otx">' + esc(text) + '</span>' : '') + '</button>';
+      + '<span class="ltr">' + letter + '</span>' + (text ? '<span class="otx">' + esc(text) + '</span>' : '')
+      + (status ? '<span class="option-status">' + status + '</span>' : '') + '</button>';
   }
 
   function feedbackHTML(paper, q, picked) {
@@ -5473,7 +5472,6 @@
           ? '写作 / 翻译已按自评档次折算（15 分制 × 7.1），未自评的题目按 0 分计'
           : '写作 / 翻译尚未自评，暂按 0 分计；可在下方逐题回顾中点选档次，分数会实时更新');
       }
-      notes.push('用时 ' + X.fmtTime(lr.dur) + (lr.auto ? '（到时自动交卷）' : ''));
     } else {
       var rate = res.choice.answered ? Math.round(res.choice.correct / res.choice.answered * 100) : 0;
       mainNum = rate + '%';
@@ -5484,18 +5482,20 @@
           ? '写作 / 翻译已自评 ' + res.subjective.scored + ' / ' + res.subjective.total + ' 题'
           : '写作 / 翻译可在下方逐题回顾中对照参考答案自评');
       }
-      notes.push('用时 ' + X.fmtTime(lr.dur));
     }
 
-    var h = '<div class="res-hero ' + lr.mode + '">';
+    var h = '<section class="res-hero ' + lr.mode + '" aria-labelledby="resultTitle">';
+    h += '<h1 class="study-title" id="resultTitle">' + (mock ? '模考结果' : '练习结果') + '</h1>';
     h += '<div class="res-top"><span class="tag ' + (paper.level === 'CET4' ? 'lv4' : 'lv6') + '">' + (paper.level === 'CET4' ? '英语四级' : '英语六级') + '</span>'
       + '<span class="tag">' + MODE_LABEL[lr.mode] + '</span><span class="res-title">' + esc(paper.title) + '</span></div>';
-    h += '<div class="res-score">' + mainNum + '<small>' + mainUnit + '</small></div>';
+    h += '<div class="res-metrics"><div class="res-score">' + mainNum + '<small>' + mainUnit + '</small></div>'
+      + '<div class="res-time"><span>用时</span><strong>' + X.fmtTime(lr.dur) + '</strong>'
+      + (lr.auto ? '<span>到时自动交卷</span>' : '') + '</div></div>';
     notes.forEach(function (n) { h += '<div class="res-note">' + n + '</div>'; });
-    h += '<div class="res-acts"><button type="button" class="btn primary" data-act="again">' + (mock ? '再考一次' : '再练一次') + '</button>'
-      + '<button type="button" class="btn ghost" data-act="analysis">进入解析模式</button>'
+    h += '<div class="res-acts"><button type="button" class="btn primary" data-act="analysis">查看解析</button>'
+      + '<button type="button" class="btn ghost" data-act="again">' + (mock ? '再考一次' : '再练一次') + '</button>'
       + '<button type="button" class="btn ghost" data-act="back">' + (lr.special ? '返回专项练习' : (lr.wrongMode ? '返回错题本' : '返回试卷列表')) + '</button></div>';
-    h += '</div>';
+    h += '</section>';
 
     h += '<div class="grps">';
     X.GROUPS.forEach(function (g) {
@@ -5553,11 +5553,7 @@
     var key = e.target.dataset.paperFilter;
     if (!key) return;
     var value = e.target.value;
-    if (key === 'level') {
-      ui.startLevel = value;
-      ui.startYear = 'ALL';
-      ui.startSession = 'ALL';
-    } else if (key === 'year') {
+    if (key === 'year') {
       ui.startYear = value;
       ui.startSession = 'ALL';
     } else {
@@ -5568,10 +5564,26 @@
   });
 
   el.start.addEventListener('click', function (e) {
-    var go = e.target.closest ? e.target.closest('[data-act="go"]') : null;
-    if (!go) return;
-    var pid = go.getAttribute('data-id');
-    var mode = go.getAttribute('data-mode');
+    var clicked = e.target.closest('button');
+    if (!clicked) return;
+    var level = clicked.dataset.paperLevel;
+    var action = clicked.dataset.act;
+    if (level || action === 'reset-filters') {
+      ui.startLevel = level || 'ALL';
+      ui.startYear = 'ALL';
+      ui.startSession = 'ALL';
+      renderStart();
+      el.start.querySelector('[data-paper-level="' + ui.startLevel + '"]').focus();
+      return;
+    }
+    if (action === 'retry-papers') {
+      metaBank = null;
+      renderStart();
+      return;
+    }
+    if (action !== 'go') return;
+    var pid = clicked.dataset.id;
+    var mode = clicked.dataset.mode;
 
     // 需要完整题库才能答题：若还没加载，先显示进度条再加载
     withFullBank(function () {
@@ -5855,15 +5867,15 @@
     ses = loadSession();
 
     // 分两种情况：
-    //   a) 带 ?paper= 直接进某套题 → 必须完整题库
+    //   a) 直接进某套题或恢复上次答题/解析 → 必须完整题库
     //   b) 只是看列表/专项/错题等     → 用轻量索引（约 220KB）即可
-    if (pId) {
-      // 情况 a：直接进入某套试卷 —— 优先 IndexedDB（毫秒级），没有再走网络
+    if (pId || (!params.get('goto') && (ses || loadAnaPos()))) {
+      // 情况 a：优先使用 IndexedDB 里的完整题库。
       if (bank && bank.papers && bank.papers.length) {
         bootInner(pId, mode, fresh);
         return;
       }
-      var mask = showBankProgress();
+      showBankProgress();
       var title = document.getElementById('blTitle');
       var sub = document.getElementById('blSub');
       if (title) title.textContent = '正在准备题库…';
@@ -5876,8 +5888,14 @@
         })
         .catch(function () {
           hideBankProgress();
-          // 退回到原来的文件加载方式
-          fetchBankFile(function () { bootInner(pId, mode, fresh); });
+          // 文件加载也失败时保留已保存的答题和解析位置。
+          fetchBankFile(function (ok) {
+            if (ok) bootInner(pId, mode, fresh);
+            else {
+              goStart();
+              toast('完整题库加载失败，请在真题列表重试。');
+            }
+          });
         });
       return;
     }
@@ -5897,10 +5915,17 @@
 
   function bootInner(pId, mode, fresh) {
     // 支持 ?goto=special|wrong|vocab|data 直接从外部跳页面
-    var gp = new URLSearchParams(location.search).get('goto');
+    var params = new URLSearchParams(location.search);
+    var gp = params.get('goto');
     var paper = findPaper(pId);
     if (paper && MODES[mode]) {
       try { history.replaceState(null, '', location.pathname); } catch (e) { /* file:// 下可能不允许，忽略 */ }
+      if (params.get('confirmReplace') === '1' && mode !== 'analysis' && ses && currentPaper()
+        && (ses.p !== paper.id || ses.mode !== mode)
+        && !window.confirm('开始新的答题会替换上次的进度。继续吗？')) {
+        resumeSession();
+        return;
+      }
       if (mode === 'analysis') { startSession(paper, 'analysis'); return; }
       if (!fresh && ses && ses.p === paper.id && ses.mode === mode && currentPaper()) {
         resumeSession();
