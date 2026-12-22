@@ -2432,15 +2432,128 @@
   }
 
   /** 加载完整题库（幂等；已有就不重复下） */
+
+  /* ================================================================== *
+   * BankDB —— 用 IndexedDB 持久化完整题库
+   *   localStorage 容量不够（17MB），IndexedDB 可以存几百 MB
+   *   写入一次，之后每次进入页面直接从本地读，毫秒级
+   * ================================================================== */
+  var BankDB = (function () {
+    var DB_NAME = 'cet_db_v1';
+    var STORE = 'bank';
+    var KEY = 'papers';
+    var dbPromise = null;
+
+    function open() {
+      if (dbPromise) return dbPromise;
+      dbPromise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error('no idb')); return; }
+        var req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE)) {
+            db.createObjectStore(STORE);
+          }
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function () { reject(req.error); };
+        req.onblocked = function () { reject(new Error('blocked')); };
+      });
+      return dbPromise;
+    }
+
+    /** 读：返回 papers 数组或 null */
+    function get() {
+      return open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(STORE, 'readonly');
+          var st = tx.objectStore(STORE);
+          var req = st.get(KEY);
+          req.onsuccess = function () {
+            var v = req.result;
+            resolve(v && Array.isArray(v.papers) && v.papers.length ? v.papers : null);
+          };
+          req.onerror = function () { resolve(null); };
+        });
+      }).catch(function () { return null; });
+    }
+
+    /** 写：papers 数组 + 元信息 */
+    function put(papers, stamp) {
+      return open().then(function (db) {
+        return new Promise(function (resolve) {
+          var tx = db.transaction(STORE, 'readwrite');
+          var st = tx.objectStore(STORE);
+          st.put({ papers: papers, stamp: stamp || Date.now(), len: papers.length }, KEY);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        });
+      }).catch(function () { return false; });
+    }
+
+    /** 清空 */
+    function clear() {
+      return open().then(function (db) {
+        return new Promise(function (resolve) {
+          var tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).delete(KEY);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+        });
+      }).catch(function () { return false; });
+    }
+
+    return { get: get, put: put, clear: clear };
+  })();
+
   function loadFullBank(onProgress) {
+    // 1. 内存里已有
     if (bank && bank.papers && bank.papers.length) {
       return Promise.resolve(bank);
     }
+    // 2. 正在加载
     if (fullBankPromise) return fullBankPromise;
 
-    fullBankPromise = new Promise(function (resolve, reject) {
+    fullBankPromise = (async function () {
+      // 3. localStorage 已有（导入的题库）
+      var local = null;
+      try { local = loadBankLocal(); } catch (e) { }
+      if (local && local.papers && local.papers.length) {
+        bank = local;
+        fullBankPromise = null;
+        return bank;
+      }
+
+      // 4. IndexedDB 已有 → 毫秒级读取，不下载
+      if (onProgress) onProgress(0, 0, 0);
+      var cached = await BankDB.get();
+      if (cached && cached.length) {
+        bank = { papers: cached };
+        bankSource = 'idb';
+        fullBankPromise = null;
+        return bank;
+      }
+
+      // 5. 都没有 → 下载并写入 IndexedDB
+      var papers = await downloadBank(onProgress);
+      bank = { papers: papers };
+      bankSource = 'idb';
+      BankDB.put(papers, Date.now());
+      fullBankPromise = null;
+      return bank;
+    })().catch(function (e) {
+      fullBankPromise = null;
+      throw e;
+    });
+
+    return fullBankPromise;
+  }
+
+  /** 真正下载题库 */
+  function downloadBank(onProgress) {
+    return new Promise(function (resolve, reject) {
       var url = bankUrlOf();
-      // 用 XHR 以便拿到下载进度
       var xhr = new XMLHttpRequest();
       xhr.open('GET', url + '?v=' + Date.now(), true);
       xhr.responseType = 'text';
@@ -2457,26 +2570,16 @@
           try {
             var j = JSON.parse(xhr.responseText);
             var papers = Array.isArray(j) ? j : (j && j.papers) || [];
-            bank = { papers: papers };
-            try { saveBank(bank); } catch (e) { }
-            fullBankPromise = null;
-            resolve(bank);
-          } catch (e) {
-            fullBankPromise = null;
-            reject(e);
-          }
+            if (!papers.length) { reject(new Error('题库为空')); return; }
+            resolve(papers);
+          } catch (e) { reject(e); }
         } else {
-          fullBankPromise = null;
           reject(new Error('HTTP ' + xhr.status));
         }
       };
-      xhr.onerror = function () {
-        fullBankPromise = null;
-        reject(new Error('网络错误'));
-      };
+      xhr.onerror = function () { reject(new Error('网络错误')); };
       xhr.send();
     });
-    return fullBankPromise;
   }
 
   /** 加载中的骨架屏 */
@@ -5755,21 +5858,41 @@
     //   a) 带 ?paper= 直接进某套题 → 必须完整题库
     //   b) 只是看列表/专项/错题等     → 用轻量索引（约 220KB）即可
     if (pId) {
-      // 情况 a：直接进入某套试卷
-      if (bankSource !== 'file') {
-        fetchBankFile(function () { bootInner(pId, mode, fresh); });
+      // 情况 a：直接进入某套试卷 —— 优先 IndexedDB（毫秒级），没有再走网络
+      if (bank && bank.papers && bank.papers.length) {
+        bootInner(pId, mode, fresh);
         return;
       }
-      bootInner(pId, mode, fresh);
+      var mask = showBankProgress();
+      var title = document.getElementById('blTitle');
+      var sub = document.getElementById('blSub');
+      if (title) title.textContent = '正在准备题库…';
+      if (sub) sub.textContent = '已缓存过的会很快';
+
+      loadFullBank(function (pct, l, t) { updateBankProgress(pct, l, t); })
+        .then(function () {
+          hideBankProgress();
+          bootInner(pId, mode, fresh);
+        })
+        .catch(function () {
+          hideBankProgress();
+          // 退回到原来的文件加载方式
+          fetchBankFile(function () { bootInner(pId, mode, fresh); });
+        });
       return;
     }
 
-    // 情况 b：先加载轻量索引
+    // 情况 b：先加载轻量索引，同时后台从 IndexedDB 预热完整题库
     if (!metaBank) {
-      loadMeta(function () { bootInner(pId, mode, fresh); });
+      loadMeta(function () {
+        bootInner(pId, mode, fresh);
+        // 后台预热：让用户点「练习」时无需等待
+        try { loadFullBank().catch(function () { }); } catch (e) { }
+      });
       return;
     }
     bootInner(pId, mode, fresh);
+    try { loadFullBank().catch(function () { }); } catch (e) { }
   }
 
   function bootInner(pId, mode, fresh) {
