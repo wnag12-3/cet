@@ -4,11 +4,14 @@
   var panelApi = window.CETPanel;
   var panelMount = document.getElementById('panelMount');
   var reviewMount = document.getElementById('reviewMount');
+  var resume = document.getElementById('studyResume');
   var title = document.getElementById('studyTitle');
   var detail = document.getElementById('studyDetail');
+  var progress = document.getElementById('studyProgress');
   var primary = document.getElementById('studyPrimary');
-  var library = document.getElementById('studyLibrary');
+  var latest = document.getElementById('studyLatest');
   var papers = null;
+  var bankStatus = 'loading';
 
   function readLocal(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
@@ -29,51 +32,98 @@
     var review = panelApi.computeReview(deps);
     var pending = panel.pending;
     var paper = pending && findPaper(pending.paperId);
-    var canResume = pending && (paper || !papers);
-    title.textContent = canResume ? (pending.mode === 'mock' ? '继续模考' : '继续练习') : '历年真题';
-    primary.textContent = canResume ? '继续答题' : '选一套真题';
-    primary.href = canResume
-      ? 'practice.html?paper=' + encodeURIComponent(pending.paperId) + '&mode=' + encodeURIComponent(pending.mode)
-      : 'practice.html?goto=start';
-    library.hidden = !canResume;
-
+    var canResume = pending && (paper || bankStatus !== 'ready');
+    resume.hidden = !canResume;
     if (canResume) {
-      var progress = '已答 ' + pending.answered + ' 题';
-      if (paper) progress = paper.title + ' · 已答 ' + pending.answered + ' / ' + paper.questions.length + ' 题';
-      detail.textContent = progress;
-    } else if (papers && papers.length) {
-      var dated = papers.filter(function (p) { return p.year; });
-      var years = dated.map(function (p) { return p.year; });
-      var oldest = Math.min.apply(null, years);
-      var newest = Math.max.apply(null, years);
-      var range = years.length ? (oldest === newest ? oldest + ' 年' : oldest + '–' + newest + ' 年') + ' · ' : '';
-      detail.textContent = range + papers.length + ' 套试卷';
-    } else {
-      detail.textContent = papers ? '题库暂不可用' : '';
+      title.textContent = pending.mode === 'mock' ? '继续模考' : '继续练习';
+      detail.textContent = paper ? paper.title : '';
+      detail.hidden = !paper;
+      var questions = paper && (paper.questions || paper.q);
+      var total = Array.isArray(questions) ? questions.length : 0;
+      progress.textContent = '已答 ' + pending.answered + (total ? ' / ' + total : '') + ' 题';
+      primary.href = 'practice.html?paper=' + encodeURIComponent(pending.paperId) + '&mode=' + encodeURIComponent(pending.mode);
     }
-    detail.hidden = !detail.textContent;
     panelApi.renderPanel(panelMount, panel, deps);
     panelApi.renderReview(reviewMount, review);
   }
 
+  function renderLatest() {
+    var restoreFocus = latest.contains(document.activeElement);
+    latest.replaceChildren();
+    var sorted = (papers || []).filter(function (paper) { return paper && paper.id; }).sort(function (a, b) {
+      return (Number(b.year) || 0) - (Number(a.year) || 0)
+        || (Number(b.month) || 0) - (Number(a.month) || 0)
+        || (Number(a.set) || 0) - (Number(b.set) || 0);
+    });
+
+    [['CET4', '英语四级'], ['CET6', '英语六级']].forEach(function (level) {
+      var rows = sorted.filter(function (paper) { return paper.level === level[0]; }).slice(0, 2);
+      if (!rows.length) return;
+      var heading = document.createElement('h3');
+      heading.className = 'study-paper-level';
+      heading.textContent = level[1];
+      var list = document.createElement('ul');
+      list.className = 'study-paper-list';
+      rows.forEach(function (paper) {
+        var row = document.createElement('li');
+        var info = document.createElement('div');
+        var name = document.createElement('strong');
+        name.textContent = paper.year && paper.month && paper.set
+          ? paper.year + ' 年 ' + paper.month + ' 月 第 ' + paper.set + ' 套'
+          : paper.title;
+        var time = document.createElement('span');
+        time.className = 'study-paper-time';
+        time.textContent = paper.durationMinutes > 0 ? paper.durationMinutes + ' 分钟' : '';
+        var link = document.createElement('a');
+        link.className = 'btn ghost sm';
+        link.href = 'practice.html?paper=' + encodeURIComponent(paper.id) + '&mode=practice&confirmReplace=1';
+        link.textContent = '开始练习';
+        link.setAttribute('aria-label', '开始练习 ' + paper.title);
+        info.append(name, time);
+        row.append(info, link);
+        list.appendChild(row);
+      });
+      latest.append(heading, list);
+    });
+
+    if (!latest.children.length) {
+      var message = document.createElement('p');
+      message.className = 'study-paper-status';
+      message.setAttribute('role', 'status');
+      message.textContent = bankStatus === 'loading' ? '正在加载真题…'
+        : (bankStatus === 'error' ? '真题加载失败' : '暂无可练习的试卷');
+      latest.appendChild(message);
+      if (bankStatus === 'error') {
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn ghost sm';
+        retry.textContent = '重试';
+        retry.addEventListener('click', loadBank);
+        latest.appendChild(retry);
+        if (restoreFocus) retry.focus();
+      }
+    }
+  }
+
   function loadBank() {
-    var bankUrl = (window.CET_DEPLOY && window.CET_DEPLOY.bankUrl) || 'data/bank.json';
-    // 首页优先用轻量索引（约 16KB），拿不到再回退完整题库
     var metaUrl = (window.CET_DEPLOY && window.CET_DEPLOY.metaUrl) || 'data/bank-meta.json';
     var local = listOf(readLocal('cet_bank_v1'));
     if (local && local.length) papers = local;
+    bankStatus = 'loading';
     draw();
-    fetch(metaUrl || bankUrl, { cache: 'no-cache' })
+    renderLatest();
+    fetch(metaUrl, { cache: 'no-cache' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (bank) {
         var list = listOf(bank);
-        if (list && list.length) papers = list;
-        else if (!papers) papers = [];
-        draw();
+        if (!list) throw new Error('无法读取真题索引');
+        if (list.length || !papers) papers = list;
+        bankStatus = 'ready';
       })
-      .catch(function () {
-        if (!papers) papers = [];
+      .catch(function () { bankStatus = 'error'; })
+      .then(function () {
         draw();
+        renderLatest();
       });
   }
 
