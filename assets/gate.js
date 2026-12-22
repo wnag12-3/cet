@@ -155,8 +155,56 @@
       move(event.key === 'ArrowLeft' ? -1 : 1);
     });
     mask.querySelectorAll('[data-preview-step]').forEach(function (button) {
-      button.addEventListener('click', function () { move(Number(button.dataset.previewStep)); });
+      button.addEventListener('click', function () {
+        move(Number(button.dataset.previewStep));
+        restartAuto();          // 手动操作后重新计时
+      });
     });
+
+    /* ---------- 自动滚动播放 ---------- */
+    var AUTO_MS = 4000;          // 每张停 4 秒
+    var autoTimer = null;
+
+    function autoNext() {
+      var next = (active + 1) % total;
+      var animate = !reducedMotion.matches;
+      track.scrollTo({ left: next * track.clientWidth, behavior: animate ? 'smooth' : 'auto' });
+    }
+
+    function startAuto() {
+      stopAuto();
+      if (reducedMotion.matches) return;   // 用户开了「减少动效」就不自动播
+      autoTimer = setInterval(autoNext, AUTO_MS);
+    }
+    function stopAuto() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    }
+    function restartAuto() {
+      stopAuto();
+      startAuto();
+    }
+
+    // 用户手动滑动 / 键盘操作时暂停一下，避免打架
+    var pauseTimer = null;
+    function pauseBriefly() {
+      stopAuto();
+      if (pauseTimer) clearTimeout(pauseTimer);
+      pauseTimer = setTimeout(startAuto, 6000);   // 暂停 6 秒后继续
+    }
+    track.addEventListener('pointerdown', pauseBriefly);
+    track.addEventListener('touchstart', pauseBriefly, { passive: true });
+    track.addEventListener('keydown', pauseBriefly);
+
+    // 页面看不见时暂停（省电）
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) stopAuto();
+      else startAuto();
+    });
+
+    // 登录成功后清掉定时器
+    mask.__stopPreviewAuto = stopAuto;
+
+    startAuto();
   }
 
   function showLogin() {
@@ -205,6 +253,7 @@
           viewport.removeEventListener('resize', fitViewport);
           viewport.removeEventListener('scroll', fitViewport);
         }
+        if (mask.__stopPreviewAuto) mask.__stopPreviewAuto();
         mask.remove();
         addLogout();
       } else {
