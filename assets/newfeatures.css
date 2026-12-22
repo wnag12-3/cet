@@ -689,7 +689,7 @@
   padding: 12px 14px; background: #fff; transition: .15s;
 }
 .vrow:hover { border-color: var(--md-primary-container); background: var(--pri-soft-2); }
-.vrow.done { opacity: 1; background: var(--paper-2, #f5f5f7); border-color: var(--line-2, #e8e8ed); }
+.vrow.done { opacity: .62; }
 .vrow.done:hover { opacity: 1; }
 .vrow-main { flex: 1; min-width: 0; }
 .vrow-word {
