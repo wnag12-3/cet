@@ -1008,62 +1008,127 @@
         applyBarState(bar);
       });
     }
-    // ---- 收起后的小圆点 ----
+    // ---- 收起后的小圆点：单击展开（拖动时不展开）----
     var mini = bar.querySelector('.ik-mini');
     if (mini && !mini.__bound) {
       mini.__bound = true;
+      var downPt = null;
+      mini.addEventListener('pointerdown', function (e) {
+        downPt = { x: e.clientX, y: e.clientY };
+      }, true);
       mini.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
+        // 刚拖动过（同一次手势内移动超阈值）就不展开
+        if (downPt && (Math.abs(e.clientX - downPt.x) > 6 || Math.abs(e.clientY - downPt.y) > 6)) {
+          downPt = null;
+          return;
+        }
+        downPt = null;
+        downPt = null;
         state.barFolded = false;
         saveCfg();
         applyBarState(bar);
+        bindBarControls(bar);
       });
     }
 
-    // ---- 拖动把手 ----
-    var head = bar.querySelector('.ik-head');
-    if (head && !head.__bound) {
-      head.__bound = true;
+    // ---- 拖动（整个工具栏都能拖，收起后的小圆点也行）----
+    if (!bar.__dragBound) {
+      bar.__dragBound = true;
       var drag = null;
-      head.addEventListener('pointerdown', function (e) {
-        // 点的是按钮就不拖
-        if (e.target.closest && e.target.closest('button[data-ik-act2]')) return;
+
+      /** 判断点到的元素是否能拖：不能是按钮/下拉/输入 */
+      function draggingTarget(el) {
+        if (!el) return false;
+        if (el.closest && (
+          el.closest('button') ||
+          el.closest('select') ||
+          el.closest('input') ||
+          el.closest('textarea')
+        )) return false;
+        return true;
+      }
+
+      bar.addEventListener('pointerdown', function (e) {
+        if (!state.on) return;
+
+        var tgt = e.target;
+        var onFoldBtn = tgt.closest && tgt.closest('.ik-fold');
+
+        // 可拖动区域：
+        //   收起时 → 整个工具栏（含小圆点、折叠按钮，但按钮要能点，用阈值区分）
+        //   展开时 → 只有标题栏 .ik-head
+        var canDrag = false;
+        if (state.barFolded) {
+          canDrag = true;                       // 收起：整块都能拖
+        } else {
+          var onHead = tgt.closest && tgt.closest('.ik-head');
+          if (onHead && !onFoldBtn) canDrag = true;
+        }
+        if (!canDrag) return;
+
         e.preventDefault();
         var r = bar.getBoundingClientRect();
-        drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-        head.setPointerCapture(e.pointerId);
+        drag = {
+          dx: e.clientX - r.left,
+          dy: e.clientY - r.top,
+          sx: e.clientX,
+          sy: e.clientY,
+          moved: false,
+          id: e.pointerId
+        };
+        try { bar.setPointerCapture(e.pointerId); } catch (err) { }
         bar.classList.add('ik-dragging');
       });
-      head.addEventListener('pointermove', function (e) {
+
+      bar.addEventListener('pointermove', function (e) {
         if (!drag) return;
         e.preventDefault();
         var x = e.clientX - drag.dx;
         var y = e.clientY - drag.dy;
-        // 限制在视口内
+        if (Math.abs(x - (state.barPos ? state.barPos.x : x)) > 2 ||
+            Math.abs(y - (state.barPos ? state.barPos.y : y)) > 2) {
+          drag.moved = true;
+        }
         var bw = bar.offsetWidth, bh = bar.offsetHeight;
-        x = Math.max(4, Math.min(window.innerWidth - bw - 4, x));
-        y = Math.max(4, Math.min(window.innerHeight - bh - 4, y));
+        x = Math.max(2, Math.min(window.innerWidth - bw - 2, x));
+        y = Math.max(2, Math.min(window.innerHeight - bh - 2, y));
         bar.style.left = x + 'px';
         bar.style.top = y + 'px';
         bar.style.right = 'auto';
         bar.style.bottom = 'auto';
         bar.style.transform = 'none';
         state.barPos = { x: x, y: y };
+        drag.moved = true;
       });
-      head.addEventListener('pointerup', function (e) {
+
+      bar.addEventListener('pointerup', function () {
         if (!drag) return;
+        var moved = drag.moved;
         drag = null;
         bar.classList.remove('ik-dragging');
-        saveCfg();
+        if (moved) {
+          saveCfg();
+          bar.__lastDragEnd = Date.now();
+        } else if (state.barFolded) {
+          // 收起状态下「没移动」= 想展开
+          state.barFolded = false;
+          bar.__unfoldAt = Date.now();
+          saveCfg();
+          applyBarState(bar);
+          bindBarControls(bar);
+        }
       });
-      head.addEventListener('pointercancel', function () {
+      bar.addEventListener('pointercancel', function () {
         drag = null;
         bar.classList.remove('ik-dragging');
       });
-      // 双击把手 = 复位
-      head.addEventListener('dblclick', function (e) {
+
+      // 双击标题栏 = 复位
+      bar.addEventListener('dblclick', function (e) {
         if (e.target.closest && e.target.closest('button[data-ik-act2]')) return;
+        if (!e.target.closest('.ik-head') && !e.target.closest('.ik-mini')) return;
         resetBarPos();
         saveCfg();
         toast('工具栏已复位');
