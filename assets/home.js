@@ -150,28 +150,6 @@
   var marksList = document.getElementById('mkList');
   var activeMark = 'no';
 
-  /* 选中胶囊的滑块：位置在这里量，动画在 motion.css */
-  var markCard = document.getElementById('markCard');
-  var mkInd = null;
-  function positionMarkInd(animate) {
-    if (!tabs) return;
-    if (!mkInd) {
-      mkInd = document.createElement('span');
-      mkInd.className = 'mk-ind';
-      mkInd.setAttribute('aria-hidden', 'true');
-      tabs.appendChild(mkInd);
-      tabs.classList.add('has-ind');
-    }
-    var on = tabs.querySelector('.mk-tab.on');
-    if (!on || !on.offsetWidth) { mkInd.style.opacity = '0'; return; }
-    if (!animate) mkInd.style.transition = 'none';
-    mkInd.style.opacity = '1';
-    mkInd.style.width = on.offsetWidth + 'px';
-    mkInd.style.height = on.offsetHeight + 'px';
-    mkInd.style.transform = 'translate(' + on.offsetLeft + 'px,' + on.offsetTop + 'px)';
-    if (!animate) { void mkInd.offsetWidth; mkInd.style.transition = ''; }
-  }
-
   function renderMarks() {
     var stored = readLocal('cet_marks_v1');
     var marks = Object.values(stored && stored.marks || {}).filter(function (item) {
@@ -188,7 +166,7 @@
     if (!items.length) {
       var empty = document.createElement('p');
       empty.className = 'mk-empty';
-      empty.textContent = '暂无标记。在题目或原文里划选文字，点「不懂」或「重要」就会记在这里。';
+      empty.textContent = '暂无标记';
       marksList.appendChild(empty);
       return;
     }
@@ -233,20 +211,14 @@
       button.setAttribute('aria-pressed', String(button === tab));
     });
     renderMarks();
-    positionMarkInd(true);
   });
-
-  if (markCard) markCard.addEventListener('toggle', function () { if (markCard.open) positionMarkInd(false); });
-  window.addEventListener('resize', function () { positionMarkInd(false); });
 
   loadBank();
   renderMarks();
-  positionMarkInd(false);
   window.addEventListener('pageshow', function (e) {
     if (!e.persisted) return;
     draw();
     renderMarks();
-    positionMarkInd(false);
   });
 })();
 
