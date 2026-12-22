@@ -23,7 +23,8 @@
     { key: 'pencil', name: '铅笔',   w: 1.6, alpha: 0.72, comp: 'source-over', dash: [2, 2] },
     { key: 'hiliter',name: '荧光笔', w: 18,  alpha: 0.26, comp: 'source-over' },
     { key: 'marker', name: '马克笔', w: 9,   alpha: 0.20, comp: 'source-over' },
-    { key: 'eraser', name: '橡皮',   w: 22,  alpha: 1,    comp: 'destination-out' }
+    { key: 'eraser', name: '橡皮',   w: 22,  alpha: 1,    comp: 'destination-out' },
+    { key: 'text',   name: '文字',   w: 1,   alpha: 1,    comp: 'source-over' }
   ];
 
   var COLORS = ['#1d1d1f', '#e5484d', '#f5a524', '#30a46c',
@@ -36,11 +37,37 @@
     size: 1,          // 0细 1中 2粗
     drawing: false,
     last: null,
-    strokes: [],      // 当前页的笔画（用于撤销）
+    strokes: [],      // 当前页的笔画 + 文字块
     canvas: null,
     ctx: null,
-    dpr: 1
+    dpr: 1,
+    // 文字工具属性
+    fontFamily: 'system',   // 字体键
+    fontSize: 22,           // px
+    bold: false,
+    italic: false,
+    underline: false,
+    editing: null           // 正在编辑的文字块 id
   };
+
+  /* 可选字体（都在系统里，无需加载 web font） */
+  var FONTS = [
+    { key: 'system',   name: '默认',   css: '-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
+    { key: 'serif',    name: '宋体',   css: '"SimSun", "Songti SC", serif' },
+    { key: 'hei',      name: '黑体',   css: '"SimHei", "Heiti SC", sans-serif' },
+    { key: 'kai',      name: '楷体',   css: '"KaiTi", "Kaiti SC", serif' },
+    { key: 'fangsong', name: '仿宋',   css: '"FangSong", "STFangsong", serif' },
+    { key: 'yahei',    name: '雅黑',   css: '"Microsoft YaHei", "PingFang SC", sans-serif' },
+    { key: 'arial',    name: 'Arial',  css: 'Arial, Helvetica, sans-serif' },
+    { key: 'times',    name: 'Times',  css: '"Times New Roman", Times, serif' }
+  ];
+
+  function fontCSS() {
+    for (var i = 0; i < FONTS.length; i++) {
+      if (FONTS[i].key === state.fontFamily) return FONTS[i].css;
+    }
+    return FONTS[0].css;
+  }
 
   function loadCfg() {
     try {
@@ -48,12 +75,19 @@
       if (c.tool) state.tool = c.tool;
       if (c.color) state.color = c.color;
       if (typeof c.size === 'number') state.size = c.size;
+      if (c.fontFamily) state.fontFamily = c.fontFamily;
+      if (typeof c.fontSize === 'number') state.fontSize = c.fontSize;
+      if (typeof c.bold === 'boolean') state.bold = c.bold;
+      if (typeof c.italic === 'boolean') state.italic = c.italic;
+      if (typeof c.underline === 'boolean') state.underline = c.underline;
     } catch (e) { }
   }
   function saveCfg() {
     try {
       localStorage.setItem(K_CFG, JSON.stringify({
-        tool: state.tool, color: state.color, size: state.size
+        tool: state.tool, color: state.color, size: state.size,
+        fontFamily: state.fontFamily, fontSize: state.fontSize,
+        bold: state.bold, italic: state.italic, underline: state.underline
       }));
     } catch (e) { }
   }
@@ -90,6 +124,264 @@
     var t = toolDef();
     var scale = [0.6, 1, 1.7][state.size] || 1;
     return t.w * scale;
+  }
+
+
+  /* ================================================================== *
+   * TEXT_TOOL 文字工具（类 WPS 文本框）
+   *   数据结构（存在 state.strokes 里，与笔画并存）：
+   *   { type:'text', id, x, y, text, color, font, size, bold, italic,
+   *     underline, alpha:1, w:0, comp:'source-over', pts:[] }
+   * ================================================================== */
+
+  var textSeq = 0;
+  function newTextId() {
+    textSeq++;
+    return 'tx' + Date.now().toString(36) + textSeq;
+  }
+
+  /** 从事件取画布坐标 */
+  function canvasPos(e) {
+    var r = state.canvas.getBoundingClientRect();
+    var cx = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0].clientX);
+    var cy = (e.clientY !== undefined) ? e.clientY : (e.touches && e.touches[0].clientY);
+    return [cx - r.left, cy - r.top];
+  }
+
+  /** 组装 canvas 的 font 字符串 */
+  function textFont(t) {
+    var css = FONTS[0].css;
+    for (var i = 0; i < FONTS.length; i++) {
+      if (FONTS[i].key === t.font) { css = FONTS[i].css; break; }
+    }
+    return (t.italic ? 'italic ' : '') + (t.bold ? 'bold ' : '') + t.size + 'px ' + css;
+  }
+
+  /** 按换行拆行（canvas 需要手动分行） */
+  function textLines(t) {
+    return String(t.text || '').split('\n');
+  }
+
+  function textLineHeight(t) {
+    return Math.round(t.size * 1.42);
+  }
+
+  /** 计算文字块尺寸 */
+  function textBoxSize(t) {
+    var ctx = state.ctx;
+    if (!ctx) return { w: 0, h: 0 };
+    ctx.save();
+    ctx.font = textFont(t);
+    var lines = textLines(t);
+    var maxW = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var m = ctx.measureText(lines[i]).width;
+      if (m > maxW) maxW = m;
+    }
+    ctx.restore();
+    return { w: Math.ceil(maxW) + 4, h: lines.length * textLineHeight(t) + 4 };
+  }
+
+  /** 在 canvas 上绘制一个文字块 */
+  function drawText(t) {
+    var ctx = state.ctx;
+    if (!ctx || !t.text) return;
+    var lh = textLineHeight(t);
+    var lines = textLines(t);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.font = textFont(t);
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = t.color;
+
+    for (var i = 0; i < lines.length; i++) {
+      var y = t.y + 2 + i * lh;
+      var x = t.x + 2;
+      ctx.fillText(lines[i], x, y);
+
+      if (t.underline) {
+        var w = ctx.measureText(lines[i]).width;
+        ctx.beginPath();
+        ctx.lineWidth = Math.max(1, t.size / 16);
+        ctx.strokeStyle = t.color;
+        ctx.moveTo(x, Math.round(y + t.size * 1.06));
+        ctx.lineTo(x + w, Math.round(y + t.size * 1.06));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** 命中测试：点是否落在某个文字块上 */
+  function hitText(x, y) {
+    for (var i = state.strokes.length - 1; i >= 0; i--) {
+      var t = state.strokes[i];
+      if (t.type !== 'text') continue;
+      var s = textBoxSize(t);
+      if (x >= t.x - 4 && x <= t.x + s.w + 4 && y >= t.y - 4 && y <= t.y + s.h + 4) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  /* ---------------- 编辑框 ---------------- */
+
+  function openEditor(t) {
+    closeEditor();
+    state.editing = t.id;
+
+    var layer = document.getElementById('inkLayer');
+    var wrap = document.createElement('div');
+    wrap.className = 'ink-text-editor';
+    wrap.id = 'inkTextEditor';
+
+    // t.x / t.y 是「视口坐标」（pointer 的 clientX/Y 减去 canvas rect）。
+    // 用 fixed 定位时直接用视口坐标即可（position:fixed 跟随视口）。
+    wrap.style.position = 'fixed';
+    wrap.style.left = t.x + 'px';
+    wrap.style.top = t.y + 'px';
+
+    var ta = document.createElement('textarea');
+    ta.className = 'ink-text-area';
+    ta.value = t.text || '';
+    ta.style.font = textFont(t);
+    ta.style.color = t.color;
+    ta.style.width = Math.max(120, textBoxSize(t).w + 20) + 'px';
+    ta.rows = Math.max(1, textLines(t).length);
+    wrap.appendChild(ta);
+
+    // 删除按钮
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ink-text-del';
+    del.textContent = '×';
+    del.title = '删除这个文字';
+    wrap.appendChild(del);
+
+    layer.appendChild(wrap);
+
+    requestAnimationFrame(function () {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      autoGrow(ta);
+    });
+
+    function commit() {
+      var v = ta.value;
+      var idx = findTextIndex(t.id);
+      if (!v.trim()) {
+        // 空文字 → 删除
+        if (idx >= 0) state.strokes.splice(idx, 1);
+      } else if (idx >= 0) {
+        var cur = state.strokes[idx];
+        cur.text = v;
+        // 同步当前样式
+        cur.color = t.color;
+        cur.font = t.font;
+        cur.size = t.size;
+        cur.bold = t.bold;
+        cur.italic = t.italic;
+        cur.underline = t.underline;
+      }
+      state.editing = null;
+      closeEditor();
+      redraw();
+      saveStrokes();
+    }
+
+    ta.addEventListener('input', function () { autoGrow(ta); });
+    ta.addEventListener('blur', function () { setTimeout(commit, 120); });
+    ta.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { ta.blur(); }
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ta.blur(); }
+    });
+    del.addEventListener('mousedown', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var idx = findTextIndex(t.id);
+      if (idx >= 0) state.strokes.splice(idx, 1);
+      state.editing = null;
+      closeEditor();
+      redraw();
+      saveStrokes();
+    });
+    wrap.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+    wrap.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+  }
+
+  function autoGrow(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = (ta.scrollHeight + 2) + 'px';
+    var w = Math.max(120, ta.scrollWidth + 24);
+    ta.style.width = Math.min(w, Math.max(160, window.innerWidth - 80)) + 'px';
+  }
+
+  function closeEditor() {
+    var el = document.getElementById('inkTextEditor');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  function findTextIndex(id) {
+    for (var i = 0; i < state.strokes.length; i++) {
+      if (state.strokes[i].type === 'text' && state.strokes[i].id === id) return i;
+    }
+    return -1;
+  }
+
+  /** 新建文字块 */
+  function createText(x, y) {
+    var t = {
+      type: 'text',
+      id: newTextId(),
+      x: x, y: y,
+      text: '',
+      color: state.color,
+      font: state.fontFamily,
+      size: fontSizePx(),
+      bold: state.bold,
+      italic: state.italic,
+      underline: state.underline,
+      alpha: 1,
+      w: 0,
+      comp: 'source-over',
+      pts: []
+    };
+    state.strokes.push(t);
+    openEditor(t);
+    return t;
+  }
+
+  /** 字号：直接用面板里选的（默认 22px） */
+  function fontSizePx() {
+    return state.fontSize || 22;
+  }
+
+  /** 把当前样式同步到所有选中/新建文字（用于改样式时实时生效） */
+  function applyStyleToEditing() {
+    if (!state.editing) return;
+    var idx = findTextIndex(state.editing);
+    if (idx < 0) return;
+    var t = state.strokes[idx];
+    t.color = state.color;
+    t.font = state.fontFamily;
+    t.size = state.fontSize;
+    t.bold = state.bold;
+    t.italic = state.italic;
+    t.underline = state.underline;
+
+    // 同步编辑框样式
+    var ta = document.querySelector('#inkTextEditor .ink-text-area');
+    if (ta) {
+      ta.style.font = textFont(t);
+      ta.style.color = t.color;
+      autoGrow(ta);
+    }
+    redraw();
+    saveStrokes();
   }
 
   /* ---------------- 画布 ---------------- */
@@ -135,14 +427,16 @@
     var dpr = state.dpr || 1;
     var W = ctx.canvas.width, H = ctx.canvas.height;
 
-    // 1. 先画不透明笔（钢笔/铅笔/橡皮）
+    // 1. 先画不透明笔（钢笔/铅笔/橡皮）+ 文字块
     state.strokes.forEach(function (s) {
+      if (s.type === 'text') { drawText(s); return; }
       if (s.alpha >= 1) drawStroke(s);
     });
 
     // 2. 半透明笔：按 tool+color 分组
     var groups = {};
     state.strokes.forEach(function (s) {
+      if (s.type === 'text') return;
       if (s.alpha >= 1) return;
       var key = s.tool + '|' + s.color;
       if (!groups[key]) {
@@ -363,6 +657,25 @@
     });
     h += '</div>';
 
+    // 字体面板（选文字工具时才显示）
+    h += '<div class="ik-font" id="ikFontPanel"' + (state.tool === 'text' ? '' : ' hidden') + '>';
+    h += '<select class="ik-font-sel" id="ikFontFamily" aria-label="字体">';
+    FONTS.forEach(function (f) {
+      h += '<option value="' + f.key + '"'
+        + (f.key === state.fontFamily ? ' selected' : '')
+        + ' style="font-family:' + f.css + '">' + f.name + '</option>';
+    });
+    h += '</select>';
+    h += '<select class="ik-font-size" id="ikFontSize" aria-label="字号">';
+    [12, 14, 16, 18, 20, 24, 28, 32, 40, 48].forEach(function (n) {
+      h += '<option value="' + n + '"' + (n === state.fontSize ? ' selected' : '') + '>' + n + '</option>';
+    });
+    h += '</select>';
+    h += '<button type="button" class="ik-fmt' + (state.bold ? ' on' : '') + '" data-ik-fmt="bold" title="粗体"><b>B</b></button>';
+    h += '<button type="button" class="ik-fmt' + (state.italic ? ' on' : '') + '" data-ik-fmt="italic" title="斜体"><i>I</i></button>';
+    h += '<button type="button" class="ik-fmt' + (state.underline ? ' on' : '') + '" data-ik-fmt="underline" title="下划线"><u>U</u></button>';
+    h += '</div>';
+
     // 操作
     h += '<div class="ik-acts">';
     h += '<button type="button" class="ik-act" data-ik-act="undo" aria-label="撤销">↶<span>撤销</span></button>';
@@ -382,6 +695,7 @@
     if (key === 'hiliter') return s + '<path d="M6 15l6-6 5 5-6 6H6v-5z"/><path d="M12 9l3-3a2 2 0 0 1 3 3l-3 3"/><path d="M3 21h10"/></svg>';
     if (key === 'marker') return s + '<rect x="7" y="3" width="7" height="8" rx="1.4"/><path d="M8.5 11v4l2 2 2-2v-4"/><path d="M9 19h6"/></svg>';
     if (key === 'eraser') return s + '<path d="M8 19l-4-4a2 2 0 0 1 0-2.8l7-7a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8l-5 5H8z"/><path d="M10 8l6 6"/>' + '</svg>';
+    if (key === 'text') return s + '<path d="M5 5h14"/><path d="M12 5v14"/><path d="M9 19h6"/>' + '</svg>';
     return s + '</svg>';
   }
 
@@ -390,11 +704,39 @@
     if (!bar || bar.__bound) return;
     bar.__bound = true;
 
+    // 字体下拉
+    var fSel = bar.querySelector('#ikFontFamily');
+    if (fSel) {
+      fSel.addEventListener('change', function () {
+        state.fontFamily = fSel.value;
+        saveCfg();
+        applyStyleToEditing();
+      });
+    }
+    var sSel = bar.querySelector('#ikFontSize');
+    if (sSel) {
+      sSel.addEventListener('change', function () {
+        state.fontSize = Number(sSel.value) || 20;
+        saveCfg();
+        applyStyleToEditing();
+      });
+    }
+
     bar.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
       e.preventDefault();
       e.stopPropagation();
+
+      // 粗体 / 斜体 / 下划线
+      var fmt = t.getAttribute('data-ik-fmt');
+      if (fmt) {
+        state[fmt] = !state[fmt];
+        t.classList.toggle('on', state[fmt]);
+        saveCfg();
+        applyStyleToEditing();
+        return;
+      }
 
       var c = t.getAttribute('data-ik-color');
       if (c) {
@@ -418,8 +760,15 @@
         Array.prototype.forEach.call(bar.querySelectorAll('.ik-tool'), function (b) {
           b.classList.toggle('on', b.getAttribute('data-ik-tool') === tl);
         });
+        // 字体面板只在文字工具时出现
+        var fp = bar.querySelector('#ikFontPanel');
+        if (fp) fp.hidden = (tl !== 'text');
         var cv = state.canvas;
-        if (cv) cv.style.cursor = (tl === 'eraser') ? 'cell' : 'crosshair';
+        if (cv) {
+          cv.style.cursor = (tl === 'eraser') ? 'cell'
+            : (tl === 'text' ? 'text' : 'crosshair');
+        }
+        if (tl !== 'text') closeEditor();
         return;
       }
       var act = t.getAttribute('data-ik-act');
@@ -505,20 +854,66 @@
     cv.addEventListener('pointerdown', function (e) {
       if (!state.on) return;
       e.preventDefault();
+      var cp = canvasPos(e);
+
+      // 文字工具
+      if (state.tool === 'text') {
+        var hit = hitText(cp[0], cp[1]);
+        if (hit) {
+          // 点到已有文字 → 编辑
+          openEditor(hit);
+        } else {
+          // 空白处 → 新建
+          createText(cp[0], cp[1]);
+        }
+        return;
+      }
+
+      // 其他工具时，点到文字块 → 拖动它
+      var ht = hitText(cp[0], cp[1]);
+      if (ht && state.tool !== 'eraser') {
+        state.dragText = { t: ht, dx: cp[0] - ht.x, dy: cp[1] - ht.y };
+        cv.setPointerCapture(e.pointerId);
+        return;
+      }
+
       cv.setPointerCapture(e.pointerId);
       startStroke(e);
     });
     cv.addEventListener('pointermove', function (e) {
+      // 拖动文字块
+      if (state.dragText) {
+        e.preventDefault();
+        var cp = canvasPos(e);
+        var dt = state.dragText;
+        dt.t.x = cp[0] - dt.dx;
+        dt.t.y = cp[1] - dt.dy;
+        redraw();
+        return;
+      }
       if (!state.drawing) return;
       e.preventDefault();
       moveStroke(e);
     });
     cv.addEventListener('pointerup', function (e) {
       e.preventDefault();
+      if (state.dragText) {
+        state.dragText = null;
+        saveStrokes();
+        return;
+      }
       endStroke();
     });
     cv.addEventListener('pointercancel', function () { endStroke(); });
     cv.addEventListener('pointerleave', function () { endStroke(); });
+
+    // 双击文字块 → 编辑
+    cv.addEventListener('dblclick', function (e) {
+      if (!state.on) return;
+      var cp = canvasPos(e);
+      var ht = hitText(cp[0], cp[1]);
+      if (ht) { e.preventDefault(); openEditor(ht); }
+    });
 
     // 阻止默认滚动/缩放干扰书写
     cv.addEventListener('touchstart', function (e) { if (state.on) e.preventDefault(); }, { passive: false });
