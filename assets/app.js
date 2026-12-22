@@ -337,7 +337,7 @@
   function stageResult(papers, issues, warnings, files) {
     staged = { papers: papers, issues: issues, warnings: warnings, files: files || [] };
     renderReport();
-    try { el.report.scrollIntoView({ behavior: (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth', block: 'nearest' }); } catch (e) { /* 忽略 */ }
+    try { el.report.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* 忽略 */ }
   }
 
   function confirmImport() {
