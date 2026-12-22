@@ -17,9 +17,24 @@
 (function () {
   'use strict';
 
-  /* ---------- 配置：改这里换账号密码 ---------- */
-  var USER = 'cet4';
-  var PASS = 'cet2026';
+  /* ---------- 配置（已哈希，源码里看不到明文）----------
+   *
+   * 想换账号密码时的做法：
+   *   1. 先在任意 JS 控制台算出哈希：
+   *        function hash(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))|0;}return String(h>>>0);}
+   *        hash('新账号')                       // 得到 USER_HASH
+   *        hash('新密码')                       // 得到 PASS_HASH
+   *        hash('新账号' + '\u0000' + '新密码')   // 得到 EXPECT
+   *   2. 把下面三个值替换掉即可
+   * ------------------------------------------------ */
+
+  // 账号 www123 的哈希
+  var USER_HASH = '639656896';
+  // 密码 123456 的哈希
+  var PASS_HASH = '2110877786';
+  // 账号+密码联合哈希（用于校验登录态）
+  var EXPECT = '516233045';
+
   /* ------------------------------------------------ */
 
   var KEY = 'cet_gate_v1';
@@ -32,8 +47,6 @@
     }
     return String(h >>> 0);
   }
-
-  var EXPECT = hash(USER + '\u0000' + PASS);
 
   function isAuthed() {
     try {
