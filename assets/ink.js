@@ -11,13 +11,19 @@
   var K_INK = 'cet_ink_v1';
   var K_CFG = 'cet_ink_cfg_v1';
 
+  /*
+   * 注意：canvas 是独立的一层透明画布，盖在 HTML 文字上方。
+   * multiply 只作用于 canvas 内部像素，无法「透过」到下面的 HTML 文字，
+   * 所以真正让文字透出来的唯一办法是——降低 alpha 并让每笔只画一次。
+   *   - 钢笔 / 铅笔：不透明，正常书写
+   *   - 荧光笔 / 马克笔：半透明，颜色淡淡的，文字清晰可读
+   */
   var TOOLS = [
-    { key: 'pen',    name: '钢笔',   w: 2.2,  alpha: 1,    comp: 'source-over' },
-    { key: 'pencil', name: '铅笔',   w: 1.6,  alpha: 0.72, comp: 'source-over', dash: [2, 2] },
-    // 荧光笔 / 马克笔都用 multiply：像真的荧光笔一样「压」在文字上，字仍然看得见
-    { key: 'hiliter',name: '荧光笔', w: 18,   alpha: 0.32, comp: 'multiply' },
-    { key: 'marker', name: '马克笔', w: 9,    alpha: 0.26, comp: 'multiply' },
-    { key: 'eraser', name: '橡皮',   w: 22,   alpha: 1,    comp: 'destination-out' }
+    { key: 'pen',    name: '钢笔',   w: 2.2, alpha: 1,    comp: 'source-over' },
+    { key: 'pencil', name: '铅笔',   w: 1.6, alpha: 0.72, comp: 'source-over', dash: [2, 2] },
+    { key: 'hiliter',name: '荧光笔', w: 18,  alpha: 0.26, comp: 'source-over' },
+    { key: 'marker', name: '马克笔', w: 9,   alpha: 0.20, comp: 'source-over' },
+    { key: 'eraser', name: '橡皮',   w: 22,  alpha: 1,    comp: 'destination-out' }
   ];
 
   var COLORS = ['#1d1d1f', '#e5484d', '#f5a524', '#30a46c',
@@ -120,42 +126,125 @@
     redraw();
   }
 
-  /** 重放所有笔画 */
+  /** 重放所有笔画（半透明笔分组合成，保证涂多遍不加深） */
   function redraw() {
     var ctx = state.ctx;
     if (!ctx) return;
     ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
-    state.strokes.forEach(function (s) { drawStroke(s); });
+
+    var dpr = state.dpr || 1;
+    var W = ctx.canvas.width, H = ctx.canvas.height;
+
+    // 1. 先画不透明笔（钢笔/铅笔/橡皮）
+    state.strokes.forEach(function (s) {
+      if (s.alpha >= 1) drawStroke(s);
+    });
+
+    // 2. 半透明笔：按 tool+color 分组
+    var groups = {};
+    state.strokes.forEach(function (s) {
+      if (s.alpha >= 1) return;
+      var key = s.tool + '|' + s.color;
+      if (!groups[key]) {
+        groups[key] = { alpha: s.alpha, color: s.color, w: s.w, list: [] };
+      }
+      groups[key].list.push(s);
+    });
+
+    Object.keys(groups).forEach(function (gk) {
+      var g = groups[gk];
+
+      // 离屏层：把该组所有笔画以不透明画在一起
+      var off = document.createElement('canvas');
+      off.width = W; off.height = H;
+      var octx = off.getContext('2d');
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      octx.lineCap = 'round';
+      octx.lineJoin = 'round';
+      octx.strokeStyle = g.color;
+      octx.fillStyle = g.color;
+      octx.lineWidth = g.w;
+
+      g.list.forEach(function (s) {
+        if (!s.pts || !s.pts.length) return;
+        if (s.pts.length === 1) {
+          octx.beginPath();
+          octx.arc(s.pts[0][0], s.pts[0][1], s.w / 2, 0, Math.PI * 2);
+          octx.fill();
+        } else {
+          octx.beginPath();
+          octx.moveTo(s.pts[0][0], s.pts[0][1]);
+          for (var k = 1; k < s.pts.length; k++) octx.lineTo(s.pts[k][0], s.pts[k][1]);
+          octx.stroke();
+        }
+      });
+
+      // 整层以固定 alpha 合成 → 同色叠加不变深
+      ctx.save();
+      ctx.globalAlpha = g.alpha;
+      ctx.drawImage(off, 0, 0, W, H, 0, 0, W / dpr, H / dpr);
+      ctx.restore();
+    });
   }
 
-  function drawStroke(s) {
+    function drawStroke(s) {
     var ctx = state.ctx;
-    if (!ctx || !s.pts || s.pts.length < 2) {
-      // 单点：画个圆点
-      if (s.pts && s.pts.length === 1) {
+    if (!ctx || !s.pts || !s.pts.length) return;
+
+    // alpha = 1 的笔（钢笔/橡皮）直接画
+    if (s.alpha >= 1) {
+      if (s.pts.length === 1) {
         ctx.save();
-        ctx.globalAlpha = s.alpha;
         ctx.globalCompositeOperation = s.comp;
         ctx.fillStyle = s.color;
         ctx.beginPath();
         ctx.arc(s.pts[0][0], s.pts[0][1], s.w / 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+        return;
       }
+      ctx.save();
+      ctx.globalCompositeOperation = s.comp;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.w;
+      if (s.dash) ctx.setLineDash(s.dash); else ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(s.pts[0][0], s.pts[0][1]);
+      for (var i = 1; i < s.pts.length; i++) ctx.lineTo(s.pts[i][0], s.pts[i][1]);
+      ctx.stroke();
+      ctx.restore();
       return;
     }
+
+    // 半透明笔（荧光笔/马克笔）：
+    // 先把整条笔画以不透明画到离屏 canvas，再整体以固定 alpha 合成，
+    // 这样同一笔里反复涂抹也不会越涂越深。
+    var dpr = state.dpr || 1;
+    var off = document.createElement('canvas');
+    off.width = ctx.canvas.width;
+    off.height = ctx.canvas.height;
+    var octx = off.getContext('2d');
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.lineCap = 'round';
+    octx.lineJoin = 'round';
+    octx.strokeStyle = s.color;
+    octx.fillStyle = s.color;
+    octx.lineWidth = s.w;
+
+    if (s.pts.length === 1) {
+      octx.beginPath();
+      octx.arc(s.pts[0][0], s.pts[0][1], s.w / 2, 0, Math.PI * 2);
+      octx.fill();
+    } else {
+      octx.beginPath();
+      octx.moveTo(s.pts[0][0], s.pts[0][1]);
+      for (var j = 1; j < s.pts.length; j++) octx.lineTo(s.pts[j][0], s.pts[j][1]);
+      octx.stroke();
+    }
+
     ctx.save();
     ctx.globalAlpha = s.alpha;
-    ctx.globalCompositeOperation = s.comp;
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = s.w;
-    if (s.dash) ctx.setLineDash(s.dash); else ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.moveTo(s.pts[0][0], s.pts[0][1]);
-    for (var i = 1; i < s.pts.length; i++) {
-      ctx.lineTo(s.pts[i][0], s.pts[i][1]);
-    }
-    ctx.stroke();
+    ctx.drawImage(off, 0, 0, ctx.canvas.width, ctx.canvas.height, 0, 0, ctx.canvas.width / dpr, ctx.canvas.height / dpr);
     ctx.restore();
   }
 
@@ -190,19 +279,24 @@
     var s = state.strokes[state.strokes.length - 1];
     if (!s) return;
     s.pts.push(p);
-    // 增量绘制（避免每帧全重绘）
-    var ctx = state.ctx;
-    ctx.save();
-    ctx.globalAlpha = s.alpha;
-    ctx.globalCompositeOperation = s.comp;
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = s.w;
-    if (s.dash) ctx.setLineDash(s.dash); else ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.moveTo(state.last[0], state.last[1]);
-    ctx.lineTo(p[0], p[1]);
-    ctx.stroke();
-    ctx.restore();
+
+    if (s.alpha >= 1) {
+      // 不透明笔：增量绘制最省性能
+      var ctx = state.ctx;
+      ctx.save();
+      ctx.globalCompositeOperation = s.comp;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.w;
+      if (s.dash) ctx.setLineDash(s.dash); else ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(state.last[0], state.last[1]);
+      ctx.lineTo(p[0], p[1]);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      // 半透明笔：整层重绘，保证同一笔内不会叠加变深
+      redraw();
+    }
     state.last = p;
   }
 
