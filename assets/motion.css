@@ -136,3 +136,12 @@
     transition: opacity .15s linear;
   }
 }
+
+/* ---------- A/B/C 的 reduced-motion 补充 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  /* 自动跳不用进度条动画：隐藏条，改用一行静态小字提示（内容由 .has-autonext 控制） */
+  .fb.has-autonext .fb-autonext { display: none; }
+  .fb.has-autonext .fb-autonext-tip { display: inline; }
+  /* 结果页分项条由 JS 判断后直接给终值；这里兜底关掉过渡 */
+  .grp-bar i { transition: none !important; }
+}
