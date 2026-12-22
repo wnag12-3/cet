@@ -424,3 +424,35 @@ body.ink-on .ink-canvas {
   .ik-font-size { min-width: 50px; font-size: 12px; }
   .ik-fmt { width: 30px; height: 30px; font-size: 13px; }
 }
+
+
+/* ---------- 导入字体按钮 ---------- */
+.ik-import {
+  color: #6ec1ff;
+  font-weight: 700;
+  font-size: 18px;
+  font-family: -apple-system, sans-serif;
+  background: rgba(110, 193, 255, .16);
+}
+.ik-import:hover {
+  background: rgba(110, 193, 255, .30);
+  color: #a9d8ff;
+}
+
+.ik-delfont {
+  color: #ff9a9a;
+  font-weight: 700;
+  font-size: 17px;
+  background: rgba(255, 122, 122, .14);
+}
+.ik-delfont:hover {
+  background: rgba(255, 122, 122, .28);
+  color: #ffbcbc;
+}
+
+/* 导入字体的下拉分组标题 */
+#ikFontFamily optgroup {
+  background: #1c1c1e;
+  color: #8a8a8e;
+  font-size: 11px;
+}
