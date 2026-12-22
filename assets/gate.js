@@ -18,24 +18,10 @@
   'use strict';
 
   /* ---------- 配置（已哈希，源码里看不到明文）----------
-   *
-   * 想换账号密码时的做法：
-   *   1. 先在任意 JS 控制台算出哈希：
-   *        function hash(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))|0;}return String(h>>>0);}
-   *        hash('新账号')                       // 得到 USER_HASH
-   *        hash('新密码')                       // 得到 PASS_HASH
-   *        hash('新账号' + '\u0000' + '新密码')   // 得到 EXPECT
-   *   2. 把下面三个值替换掉即可
+   * 换账号密码：算 hash('账号'+'\u0000'+'密码') 后替换下面的 EXPECT
+   *   function hash(s){var h=5381;for(var i=0;i<s.length;i++){h=((h<<5)+h+s.charCodeAt(i))|0;}return String(h>>>0);}
    * ------------------------------------------------ */
-
-  // 账号 www123 的哈希
-  var USER_HASH = '639656896';
-  // 密码 123456 的哈希
-  var PASS_HASH = '2110877786';
-  // 账号+密码联合哈希（用于校验登录态）
-  var EXPECT = '516233045';
-
-  /* ------------------------------------------------ */
+  var EXPECT = '516233045';   // 账号 www123 + 密码 123456
 
   var KEY = 'cet_gate_v1';
 
@@ -107,12 +93,80 @@
     (document.head || document.documentElement).appendChild(s);
   }
 
+  var PREVIEW_SLIDES = [
+    { image: 'practice', title: '学习工作台', detail: '选一套近期真题，或继续上次的练习。' },
+    { image: 'library', title: '历年真题', detail: '按级别、年份和场次找卷。' },
+    { image: 'special', title: '专项练习', detail: '按题型练习听力、阅读、写作和翻译。' },
+    { image: 'exam', title: '同屏答题', detail: '阅读材料和题目并排显示。' },
+    { image: 'result', title: '模考结果', detail: '交卷后看分项成绩和逐题解析。' },
+    { image: 'wrong', title: '错题本', detail: '集中回顾答错的题，按题型重练。' },
+    { image: 'vocab', title: '生词本', detail: '收藏阅读和听力里遇到的单词。' }
+  ];
+
+  function previewHTML() {
+    var images = PREVIEW_SLIDES.map(function (slide, index) {
+      return '<img src="assets/login-' + slide.image + '-preview.png" width="764" height="365" alt="' +
+        slide.title + '界面截图" decoding="async"' + (index ? ' loading="lazy"' : '') + '>';
+    }).join('');
+    return '<aside class="gate-preview" aria-labelledby="gatePreviewTitle">' +
+      '<h2 id="gatePreviewTitle">四六级学习工作台</h2>' +
+      '<div class="gate-preview-track" id="gatePreviewTrack" role="group" tabindex="0" aria-label="功能截图，可左右滑动或用方向键切换">' + images + '</div>' +
+      '<div class="gate-preview-footer">' +
+        '<div class="gate-preview-caption" role="status">' +
+          '<strong class="gate-preview-name">' + PREVIEW_SLIDES[0].title + '</strong>' +
+          '<span class="gate-preview-count">1 / ' + PREVIEW_SLIDES.length + '</span>' +
+          '<p class="gate-preview-detail">' + PREVIEW_SLIDES[0].detail + '</p>' +
+        '</div>' +
+        '<div class="gate-preview-buttons">' +
+          '<button type="button" data-preview-step="-1" aria-label="上一张截图" aria-controls="gatePreviewTrack">‹</button>' +
+          '<button type="button" data-preview-step="1" aria-label="下一张截图" aria-controls="gatePreviewTrack">›</button>' +
+        '</div>' +
+      '</div></aside>';
+  }
+
+  function bindPreview(mask) {
+    var track = mask.querySelector('.gate-preview-track');
+    var title = mask.querySelector('.gate-preview-name');
+    var count = mask.querySelector('.gate-preview-count');
+    var detail = mask.querySelector('.gate-preview-detail');
+    var active = 0;
+    var total = PREVIEW_SLIDES.length;
+    var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    function move(step) {
+      var next = (active + step + total) % total;
+      var animate = !reducedMotion.matches && Math.abs(next - active) === 1;
+      track.scrollTo({ left: next * track.clientWidth, behavior: animate ? 'smooth' : 'auto' });
+    }
+
+    track.addEventListener('scroll', function () {
+      var width = track.clientWidth;
+      if (!width) return;
+      var index = Math.min(total - 1, Math.max(0, Math.round(track.scrollLeft / width)));
+      if (index === active) return;
+      active = index;
+      title.textContent = PREVIEW_SLIDES[index].title;
+      count.textContent = (index + 1) + ' / ' + total;
+      detail.textContent = PREVIEW_SLIDES[index].detail;
+    }, { passive: true });
+    track.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      move(event.key === 'ArrowLeft' ? -1 : 1);
+    });
+    mask.querySelectorAll('[data-preview-step]').forEach(function (button) {
+      button.addEventListener('click', function () { move(Number(button.dataset.previewStep)); });
+    });
+  }
+
   function showLogin() {
     injectCSS();
     // 先挡住页面，避免内容闪一下
     var mask = document.createElement('div');
+    var studentPage = document.body && document.body.classList.contains('study-ui');
     mask.className = 'gate-mask';
     mask.innerHTML =
+      (studentPage ? '<div class="gate-layout"><div class="gate-login"><p class="gate-message">知道你在改变</p>' : '') +
       '<div class="gate-box">' +
         '<h1 class="gate-h">登录</h1>' +
         '<label class="gate-l" for="gateU">账号</label>' +
@@ -121,8 +175,22 @@
         '<input class="gate-i" id="gateP" type="password" autocomplete="current-password">' +
         '<button class="gate-b" id="gateGo">进入</button>' +
         '<div class="gate-err" id="gateErr" role="status"></div>' +
-      '</div>';
+      '</div>' +
+      (studentPage ? '<p class="gate-signature">四六级刷题</p></div>' + previewHTML() + '</div>' : '');
     (document.body || document.documentElement).appendChild(mask);
+    if (studentPage) bindPreview(mask);
+
+    var viewport = studentPage ? window.visualViewport : null;
+    function fitViewport() {
+      // 软键盘可能只缩小可见视口。让登录层在剩余空间内滚动。
+      mask.style.top = viewport.scale === 1 ? viewport.offsetTop + 'px' : '';
+      mask.style.height = viewport.scale === 1 ? viewport.height + 'px' : '';
+    }
+    if (viewport) {
+      viewport.addEventListener('resize', fitViewport);
+      viewport.addEventListener('scroll', fitViewport);
+      fitViewport();
+    }
 
     var u = mask.querySelector('#gateU');
     var p = mask.querySelector('#gateP');
@@ -133,6 +201,10 @@
       var pp = p.value || '';
       if (hash(uu + '\u0000' + pp) === EXPECT) {
         save();
+        if (viewport) {
+          viewport.removeEventListener('resize', fitViewport);
+          viewport.removeEventListener('scroll', fitViewport);
+        }
         mask.remove();
         addLogout();
       } else {
