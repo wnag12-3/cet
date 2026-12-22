@@ -63,10 +63,31 @@
   ];
 
   function fontCSS() {
+    // 导入的自定义字体：key 形如 'uf:UserFont_xxx'
+    if (state.fontFamily && state.fontFamily.indexOf('uf:') === 0) {
+      return '"' + state.fontFamily.slice(3) + '", sans-serif';
+    }
     for (var i = 0; i < FONTS.length; i++) {
       if (FONTS[i].key === state.fontFamily) return FONTS[i].css;
     }
     return FONTS[0].css;
+  }
+
+  /** 取字体 css（供 textFont 用，同时处理自定义字体） */
+  function fontCssOf(key) {
+    if (key && key.indexOf('uf:') === 0) {
+      return '"' + key.slice(3) + '", sans-serif';
+    }
+    for (var i = 0; i < FONTS.length; i++) {
+      if (FONTS[i].key === key) return FONTS[i].css;
+    }
+    return FONTS[0].css;
+  }
+
+  function escHTML(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function loadCfg() {
@@ -127,6 +148,189 @@
   }
 
 
+
+  /* ================================================================== *
+   * CustomFonts —— 导入字体（类「自由笔记」）
+   *   1. 用户选 .ttf/.otf/.woff/.woff2 文件
+   *   2. 读成 ArrayBuffer → FontFace 注册 → document.fonts.add
+   *   3. 同时存 IndexedDB，下次打开自动恢复
+   *   4. 加入字体下拉列表，选中即可用
+   * ================================================================== */
+  var CustomFonts = (function () {
+    var DB_NAME = 'cet_fonts_v1';
+    var STORE = 'fonts';
+    var dbPromise = null;
+    var loaded = [];        // [{ id, name, family, data }]
+    var readyCb = [];
+
+    function openDB() {
+      if (dbPromise) return dbPromise;
+      dbPromise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) { reject(new Error('no idb')); return; }
+        var req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE)) {
+            db.createObjectStore(STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+      return dbPromise;
+    }
+
+    function listAll() {
+      return openDB().then(function (db) {
+        return new Promise(function (resolve) {
+          var tx = db.transaction(STORE, 'readonly');
+          var req = tx.objectStore(STORE).getAll();
+          req.onsuccess = function () { resolve(req.result || []); };
+          req.onerror = function () { resolve([]); };
+        });
+      }).catch(function () { return []; });
+    }
+
+    function save(rec) {
+      return openDB().then(function (db) {
+        return new Promise(function (resolve) {
+          var tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).put(rec);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+        });
+      }).catch(function () { return false; });
+    }
+
+    function remove(id) {
+      return openDB().then(function (db) {
+        return new Promise(function (resolve) {
+          var tx = db.transaction(STORE, 'readwrite');
+          tx.objectStore(STORE).delete(id);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+        });
+      }).catch(function () { return false; });
+    }
+
+    /** ArrayBuffer → base64 */
+    function toBase64(buf) {
+      var bytes = new Uint8Array(buf);
+      var bin = '';
+      var CHUNK = 0x8000;
+      for (var i = 0; i < bytes.length; i += CHUNK) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      }
+      return btoa(bin);
+    }
+    function fromBase64(b64) {
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    /** 注册一个字体到 document.fonts */
+    function register(rec) {
+      return new Promise(function (resolve, reject) {
+        if (!window.FontFace || !document.fonts) {
+          reject(new Error('浏览器不支持 FontFace'));
+          return;
+        }
+        try {
+          var buf = rec.data instanceof ArrayBuffer ? rec.data : fromBase64(rec.data);
+          var ff = new FontFace(rec.family, buf);
+          ff.load().then(function (f) {
+            document.fonts.add(f);
+            resolve(f);
+          }).catch(reject);
+        } catch (e) { reject(e); }
+      });
+    }
+
+    var restorePromise = null;
+
+    /** 启动时恢复所有已导入字体（幂等） */
+    function restore() {
+      if (restorePromise) return restorePromise;
+      restorePromise = listAll().then(function (recs) {
+        var chain = Promise.resolve();
+        recs.forEach(function (rec) {
+          chain = chain.then(function () {
+            // 已恢复过就跳过
+            var exist = loaded.some(function (x) { return x.id === rec.id; });
+            var inDom = false;
+            try {
+              document.fonts.forEach(function (f) {
+                if (f.family === rec.family) inDom = true;
+              });
+            } catch (e) { }
+            if (exist && inDom) return;
+            return register(rec).then(function () {
+              if (!exist) loaded.push(rec);
+            }).catch(function () {
+              // 单个字体坏了不影响其他
+            });
+          });
+        });
+        return chain;
+      }).then(function () {
+        var cbs = readyCb.slice();
+        readyCb = [];
+        cbs.forEach(function (f) { try { f(loaded); } catch (e) { } });
+        return loaded;
+      });
+    }
+
+    /** 导入一个字体文件 */
+    function importFile(file) {
+      return new Promise(function (resolve, reject) {
+        var name = file.name.replace(/\.(ttf|otf|woff2?|TTF|OTF|WOFF2?)$/i, '');
+        var id = 'uf_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        // family 名不能有空格等特殊字符
+        var family = 'UserFont_' + id;
+
+        var reader = new FileReader();
+        reader.onload = function () {
+          var buf = reader.result;
+          var rec = { id: id, name: name, family: family, data: toBase64(buf), size: file.size };
+
+          register(rec).then(function () {
+            save(rec).then(function () {
+              loaded.push(rec);
+              resolve(rec);
+            });
+          }).catch(function (e) {
+            reject(new Error('字体解析失败：' + (e && e.message ? e.message : '文件可能已损坏')));
+          });
+        };
+        reader.onerror = function () { reject(new Error('文件读取失败')); };
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    /** 删除一个导入字体 */
+    function removeFont(id) {
+      loaded = loaded.filter(function (f) { return f.id !== id; });
+      return remove(id);
+    }
+
+    function all() { return loaded; }
+
+    function onReady(cb) {
+      if (loaded.length) { cb(loaded); return; }
+      readyCb.push(cb);
+    }
+
+    return {
+      restore: restore,
+      importFile: importFile,
+      removeFont: removeFont,
+      all: all,
+      onReady: onReady
+    };
+  })();
+
   /* ================================================================== *
    * TEXT_TOOL 文字工具（类 WPS 文本框）
    *   数据结构（存在 state.strokes 里，与笔画并存）：
@@ -150,10 +354,7 @@
 
   /** 组装 canvas 的 font 字符串 */
   function textFont(t) {
-    var css = FONTS[0].css;
-    for (var i = 0; i < FONTS.length; i++) {
-      if (FONTS[i].key === t.font) { css = FONTS[i].css; break; }
-    }
+    var css = (typeof fontCssOf === 'function') ? fontCssOf(t.font) : FONTS[0].css;
     return (t.italic ? 'italic ' : '') + (t.bold ? 'bold ' : '') + t.size + 'px ' + css;
   }
 
@@ -665,7 +866,26 @@
         + (f.key === state.fontFamily ? ' selected' : '')
         + ' style="font-family:' + f.css + '">' + f.name + '</option>';
     });
+    // 导入的自定义字体
+    var ufs = (typeof CustomFonts !== 'undefined') ? CustomFonts.all() : [];
+    if (ufs.length) {
+      h += '<optgroup label="我导入的字体">';
+      ufs.forEach(function (u) {
+        var v = 'uf:' + u.family;
+        h += '<option value="' + v + '"'
+          + (v === state.fontFamily ? ' selected' : '')
+          + ' style="font-family:\'' + u.family + '\'">' + escHTML(u.name) + '</option>';
+      });
+      h += '</optgroup>';
+    }
     h += '</select>';
+    // 导入字体按钮
+    h += '<button type="button" class="ik-fmt ik-import" data-ik-act2="importFont" title="导入字体文件（.ttf / .otf / .woff）">+</button>';
+    // 选中导入字体时显示删除按钮
+    if (state.fontFamily && state.fontFamily.indexOf('uf:') === 0) {
+      h += '<button type="button" class="ik-fmt ik-delfont" data-ik-act2="delFont" title="删除这个字体">−</button>';
+    }
+    h += '<input type="file" id="ikFontFile" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>';
     h += '<select class="ik-font-size" id="ikFontSize" aria-label="字号">';
     [12, 14, 16, 18, 20, 24, 28, 32, 40, 48].forEach(function (n) {
       h += '<option value="' + n + '"' + (n === state.fontSize ? ' selected' : '') + '>' + n + '</option>';
@@ -701,8 +921,9 @@
 
   function bindBar() {
     var bar = document.getElementById('inkBar');
-    if (!bar || bar.__bound) return;
-    bar.__bound = true;
+    if (!bar) return;
+    // 注意：buildBar 每次会重建 innerHTML，所以这里每次都重新绑定
+    // （下拉/按钮都在新 DOM 上，旧的 __bound 标记已随之销毁）
 
     // 字体下拉
     var fSel = bar.querySelector('#ikFontFamily');
@@ -722,11 +943,61 @@
       });
     }
 
+    // 导入字体
+    var fileInput = bar.querySelector('#ikFontFile');
+    if (fileInput && !fileInput.__bound) {
+      fileInput.__bound = true;
+      fileInput.addEventListener('change', function () {
+        var f = fileInput.files && fileInput.files[0];
+        if (!f) return;
+        var tip = document.getElementById('toast');
+        if (tip) { tip.textContent = '正在导入字体…'; tip.hidden = false; }
+        CustomFonts.importFile(f).then(function (rec) {
+          state.fontFamily = 'uf:' + rec.family;
+          saveCfg();
+          buildBar();
+          var fp = document.getElementById('ikFontPanel');
+          if (fp) fp.hidden = (state.tool !== 'text');
+          toast('已导入：' + rec.name);
+        }).catch(function (err) {
+          toast('导入失败：' + (err && err.message ? err.message : '未知'));
+        });
+        fileInput.value = '';
+      });
+    }
+
     bar.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
       e.preventDefault();
       e.stopPropagation();
+
+      // 触发字体文件选择
+      if (t.getAttribute('data-ik-act2') === 'importFont') {
+        var fi = bar.querySelector('#ikFontFile');
+        if (fi) fi.click();
+        return;
+      }
+
+      // 删除当前导入字体
+      if (t.getAttribute('data-ik-act2') === 'delFont') {
+        var key = state.fontFamily || '';
+        if (key.indexOf('uf:') !== 0) return;
+        var fam = key.slice(3);
+        var hit = CustomFonts.all().filter(function (u) { return u.family === fam; })[0];
+        if (!hit) return;
+        if (!window.confirm('删除字体「' + hit.name + '」？已用它写过的文字会显示为默认字体。')) return;
+        CustomFonts.removeFont(hit.id).then(function () {
+          state.fontFamily = 'system';
+          saveCfg();
+          buildBar();
+          var fp = document.getElementById('inkFontPanel');
+          if (fp) fp.hidden = (state.tool !== 'text');
+          redraw();
+          toast('已删除字体');
+        });
+        return;
+      }
 
       // 粗体 / 斜体 / 下划线
       var fmt = t.getAttribute('data-ik-fmt');
@@ -828,6 +1099,16 @@
       state.strokes = loadStrokes();
       redraw();
       bindCanvasEvents();
+
+      // 确保导入字体已恢复并出现在下拉里
+      try {
+        CustomFonts.restore().then(function () {
+          buildBar();
+          var fp = document.getElementById('ikFontPanel');
+          if (fp) fp.hidden = (state.tool !== 'text');
+        }).catch(function () { });
+      } catch (e) { }
+
       toast('批注模式：用笔或手指在页面上书写');
     } else {
       layer.hidden = true;
@@ -929,12 +1210,26 @@
   window.CETInk = {
     toggle: toggle,
     isOn: function () { return state.on; },
-    clear: function () { state.strokes = []; redraw(); saveStrokes(); }
+    clear: function () { state.strokes = []; redraw(); saveStrokes(); },
+    fonts: function () { return CustomFonts.all(); },
+    refreshFonts: function () {
+      buildBar();
+      var fp = document.getElementById('ikFontPanel');
+      if (fp) fp.hidden = (state.tool !== 'text');
+    }
   };
+  window.CETCustomFonts = CustomFonts;
 
   function toast(msg) {
     var t = document.getElementById('toast');
-    if (!t) { return; }
+    if (!t) {
+      // 没有 toast 容器的页面：临时造一个
+      t = document.createElement('div');
+      t.id = 'toast';
+      t.className = 'toast';
+      t.setAttribute('role', 'status');
+      document.body.appendChild(t);
+    }
     t.textContent = msg;
     t.hidden = false;
     clearTimeout(toast._t);
@@ -945,10 +1240,28 @@
 
   // DOM 就绪后预建工具栏（隐藏）
   window.addEventListener('DOMContentLoaded', function () {
-    buildBar();
-    var bar = document.getElementById('inkBar');
-    if (bar) bar.hidden = true;
-    bindFab();
+    // 先恢复已导入的字体（IndexedDB），再建工具栏
+    try {
+      CustomFonts.restore().then(function () {
+        buildBar();
+        var bar = document.getElementById('inkBar');
+        if (bar) bar.hidden = true;
+        bindBar();
+        bindFab();
+        // 若之前用的是导入字体，重建后确保它还选中
+        redraw();
+      }).catch(function () {
+        buildBar();
+        var bar = document.getElementById('inkBar');
+        if (bar) bar.hidden = true;
+        bindFab();
+      });
+    } catch (e) {
+      buildBar();
+      var bar2 = document.getElementById('inkBar');
+      if (bar2) bar2.hidden = true;
+      bindFab();
+    }
   });
 
   /** 浮动入口（首页/设置页等没有顶栏按钮的页面） */
