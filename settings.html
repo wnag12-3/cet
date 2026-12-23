@@ -98,22 +98,23 @@
   .preview-box.show { display: block; }
   .preview-box b { color: var(--pri); }
 
-  /* 诊断结果 */
-  .diag-box { margin-top: 12px; display: none; }
-  .diag-box.show { display: block; }
-  .diag-item {
-    display: flex; gap: 10px; align-items: flex-start;
-    padding: 10px 13px; border-radius: 10px; margin-bottom: 7px;
-    font-size: 12.5px; line-height: 1.65;
+  /* 禁用置灰状态（保存按钮 / 模型下拉） */
+  .set-acts .btn[disabled],
+  .set-acts .btn:disabled {
+    opacity: .45; cursor: not-allowed; box-shadow: none;
   }
-  .diag-item.ok { background: var(--pri-soft-2); border: 1px solid var(--pri-soft); color: var(--pri); }
-  .diag-item.bad { background: var(--red-bg); border: 1px solid var(--md-error-container); color: var(--red); }
-  .diag-ico { flex: none; font-size: 13px; line-height: 1.5; }
-  .diag-body { flex: 1; min-width: 0; }
-  .diag-name { font-weight: 700; margin-bottom: 2px; }
-  .diag-detail { color: var(--ink-2); word-break: break-word; }
-  .diag-item.ok .diag-detail { color: var(--md-success); }
-  .diag-item.bad .diag-detail { color: var(--md-error); }
+  .set-acts .btn.ghost[disabled],
+  .set-acts .btn.ghost:disabled {
+    background: #fff; color: var(--ink-2); border-color: var(--line);
+  }
+  .set-acts .btn.primary[disabled],
+  .set-acts .btn.primary:disabled {
+    background: var(--md-outline-variant); color: #fff;
+  }
+  .set-in:disabled {
+    background: var(--paper-2, #f7f4ee); color: var(--muted);
+    cursor: not-allowed; opacity: .85;
+  }
 </style>
   <link rel="stylesheet" href="assets/study.css?v=login3">
 <link rel="stylesheet" href="assets/ui-features.css?v=1">
@@ -167,7 +168,7 @@
 
   </section>
 
-  <section class="set-card">
+  <section class="set-card" id="aiConfigCard">
     <h2>接口配置</h2>
     <p class="set-desc">API Key 保存在此浏览器，用于向你选择的接口发送请求。</p>
 
@@ -176,7 +177,7 @@
       <input type="text" id="fEndpoint" class="set-in" placeholder="https://maas.qianwenai.com/compatible-mode/v1" autocomplete="off" spellcheck="false">
       <div class="set-hint">
         千问兼容模式：<code>https://maas.qianwenai.com/compatible-mode/v1</code><br>
-        以后部署了自建代理，把这里换成代理地址并打开下面的「使用代理」即可。
+        兼容 OpenAI 格式的服务均可使用，填好后点「测试连接」读取可用模型。
       </div>
     </div>
 
@@ -187,37 +188,19 @@
     </div>
 
     <div class="set-row">
-      <label class="set-lab" for="fModel">模型</label>
-      <select id="fModel" class="set-in normal">
-        <option value="qwen-flash">qwen-flash（最快最便宜）</option>
-        <option value="qwen-turbo">qwen-turbo（最便宜，推荐）</option>
-        <option value="qwen-plus">qwen-plus（更准，略贵）</option>
-        <option value="qwen-max">qwen-max（最贵，一般用不到）</option>
-        <option value="deepseek-chat">deepseek-chat（仅 DeepSeek 平台可用）</option>
-        <option value="gpt-4o-mini">gpt-4o-mini（仅 OpenAI 平台可用）</option>
+      <label class="set-lab" for="fModel">可用模型 <em>测试连接后选择</em></label>
+      <select id="fModel" class="set-in normal" disabled>
+        <option value="">请先点击「测试连接」获取可用模型</option>
       </select>
-      <div class="set-hint">请选择服务商支持的模型。</div>
-    </div>
-
-    <div class="set-row">
-      <div class="set-toggle" id="proxyBox">
-        <div>
-          <div class="set-toggle-t">使用代理服务器</div>
-          <div class="set-toggle-d">开启后不发送 Key，由服务端注入（部署了代理再开）</div>
-        </div>
-        <button type="button" class="switch" id="swProxy" aria-label="使用代理服务器" role="switch" aria-checked="false"></button>
-      </div>
+      <div class="set-hint" id="modelHint">点击「测试连接」后，这里会列出当前接口地址和 API Key 可用的模型；选择模型后才能保存配置。</div>
     </div>
 
     <div class="set-acts">
-      <button type="button" class="btn primary" id="btnSave">保存配置</button>
+      <button type="button" class="btn primary" id="btnSave" disabled>保存配置</button>
       <button type="button" class="btn ghost" id="btnTest">测试连接</button>
-      <button type="button" class="btn ghost" id="btnDiag">诊断问题</button>
-      <button type="button" class="btn ghost" id="btnClearCache">清空 AI 缓存</button>
     </div>
 
     <div class="set-msg" id="msg"></div>
-    <div class="diag-box" id="diagBox"></div>
     <div class="stat-line" id="statLine"></div>
   </section>
 
@@ -241,7 +224,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="assets/deploy-config.js"></script>
-<script src="assets/ai.js?v=20261217223747"></script>
+<script src="assets/ai.js?v=20261223211500"></script>
 <script>
 (function () {
   'use strict';
@@ -251,20 +234,97 @@
   var $ = function (id) { return document.getElementById(id); };
   var cfg = AI.getCfg();
 
-  /* ---------- 回填表单 ---------- */
-  $('fEndpoint').value = cfg.endpoint || '';
-  $('fKey').value = cfg.apiKey || '';
-  var sel = $('fModel');
-  var found = false;
-  for (var i = 0; i < sel.options.length; i++) {
-    if (sel.options[i].value === cfg.model) { sel.selectedIndex = i; found = true; break; }
-  }
-  if (!found && cfg.model) {
-    var op = document.createElement('option');
-    op.value = cfg.model; op.textContent = cfg.model;
-    sel.appendChild(op); sel.value = cfg.model;
+  var elEndpoint = $('fEndpoint');
+  var elKey = $('fKey');
+  var elModel = $('fModel');
+  var elModelHint = $('modelHint');
+  var btnSave = $('btnSave');
+  var btnTest = $('btnTest');
+
+  /* 测试连接状态：只有「当前输入组合」测试成功且选中可用模型后才允许保存 */
+  var models = [];        // 最近一次测试成功返回的可用模型
+  var testedSig = '';     // 测试成功时的「接口地址 + API Key」指纹
+  var testing = false;    // 是否正在测试
+  var testSeq = 0;        // 请求序号：输入变化或重新测试后，旧请求结果作废
+
+  var MODEL_TIP_IDLE = '点击「测试连接」后，这里会列出当前接口地址和 API Key 可用的模型；选择模型后才能保存配置。';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
 
+  function sig() {
+    return (elEndpoint.value || '').trim() + '\n' + (elKey.value || '').trim();
+  }
+
+  function msg(t, type) {
+    var m = $('msg');
+    m.textContent = t;
+    m.className = 'set-msg show ' + (type || 'info');
+  }
+
+  function clearMsg() {
+    var m = $('msg');
+    m.textContent = '';
+    m.className = 'set-msg';
+  }
+
+  /* ---------- 回填表单 ---------- */
+  elEndpoint.value = cfg.endpoint || '';
+  elKey.value = cfg.apiKey || '';
+
+  /* ---------- 可用模型下拉 ---------- */
+  function renderModels() {
+    var list = models.slice();
+    elModel.innerHTML = '';
+    var ph = document.createElement('option');
+    ph.value = '';
+    if (!list.length) {
+      ph.textContent = '请先点击「测试连接」获取可用模型';
+      elModel.appendChild(ph);
+      elModel.disabled = true;
+      elModel.value = '';
+      return;
+    }
+    ph.textContent = '请选择一个可用模型（共 ' + list.length + ' 个）';
+    elModel.appendChild(ph);
+    list.forEach(function (id) {
+      var op = document.createElement('option');
+      op.value = id;
+      op.textContent = id;
+      elModel.appendChild(op);
+    });
+    elModel.disabled = false;
+    elModel.value = '';
+  }
+
+  function canSave() {
+    var picked = elModel.value;
+    return !testing && !!testedSig && sig() === testedSig
+      && !!picked && models.indexOf(picked) >= 0;
+  }
+
+  function syncSave() {
+    var ok = canSave();
+    btnSave.disabled = !ok;
+    btnSave.setAttribute('aria-disabled', String(!ok));
+  }
+
+  function resetTestState() {
+    testSeq++;
+    testing = false;
+    testedSig = '';
+    models = [];
+    btnTest.disabled = false;
+    btnTest.textContent = '测试连接';
+    elModelHint.textContent = MODEL_TIP_IDLE;
+    renderModels();
+    syncSave();
+  }
+
+  /* ---------- 状态信息 ---------- */
   function syncSwitches() {
     var box = $('toggleBox'), sw = $('swEnabled');
     var on = !!cfg.enabled;
@@ -274,26 +334,20 @@
     $('toggleDesc').textContent = on
       ? (AI.isReady() ? '已开启，查词和句子分析会调用 AI' : '已开启，但还没填 Key，暂不生效')
       : '未开启，当前使用本地词库';
-
-    var pb = $('proxyBox'), sp = $('swProxy');
-    var pon = !!cfg.useProxy;
-    sp.classList.toggle('on', pon);
-    sp.setAttribute('aria-checked', String(pon));
-    pb.classList.toggle('on', pon);
   }
 
   function refreshStat() {
-    $('statLine').innerHTML = '缓存条目：<b>' + AI.cacheSize() + '</b>'
-      + '　·　当前状态：<b>' + (AI.isReady() ? '可用' : '未启用') + '</b>';
-  }
-
-  function msg(t, type) {
-    var m = $('msg');
-    m.textContent = t;
-    m.className = 'set-msg show ' + (type || 'info');
+    var ready = AI.isReady();
+    var configured = !!(cfg.endpoint && (cfg.apiKey || cfg.useProxy) && cfg.model);
+    var status = ready ? '可用' : (configured ? '已保存，未启用' : '未配置');
+    var modelLabel = (configured || ready) ? (cfg.model || '未选择') : '未选择';
+    $('statLine').innerHTML = '当前状态：<b>' + status + '</b>'
+      + '　·　当前模型：<b>' + esc(modelLabel) + '</b>';
   }
 
   syncSwitches();
+  renderModels();
+  syncSave();
   refreshStat();
 
   /* ---------- 开关 ---------- */
@@ -305,105 +359,82 @@
     refreshStat();
   });
 
-  $('swProxy').addEventListener('click', function () {
-    cfg = AI.getCfg();
-    AI.saveCfg({ useProxy: !cfg.useProxy });
-    cfg = AI.getCfg();
-    syncSwitches();
+  /* ---------- 输入变化：作废测试结果 ---------- */
+  function onInputChange() {
+    if (!testedSig && !models.length && !testing) { clearMsg(); return; }
+    resetTestState();
+    clearMsg();
+  }
+  elEndpoint.addEventListener('input', onInputChange);
+  elKey.addEventListener('input', onInputChange);
+  elModel.addEventListener('change', syncSave);
+
+  /* ---------- 测试连接：读取可用模型列表 ---------- */
+  btnTest.addEventListener('click', function () {
+    var ep = (elEndpoint.value || '').trim();
+    var key = (elKey.value || '').trim();
+
+    if (!ep) { msg('请先填写接口地址', 'err'); return; }
+    if (!/^https?:\/\//i.test(ep)) { msg('接口地址要以 http:// 或 https:// 开头', 'err'); return; }
+    if (!key) { msg('请先填写 API Key', 'err'); return; }
+
+    resetTestState();
+    var seq = testSeq;
+    var reqSig = sig();
+    testing = true;
+    btnTest.disabled = true;
+    btnTest.textContent = '测试中…';
+    msg('正在读取 ' + ep + ' 的可用模型…', 'info');
+
+    AI.listModels({ endpoint: ep, apiKey: key, useProxy: false }).then(function (list) {
+      if (seq !== testSeq) return;
+      testing = false;
+      btnTest.disabled = false;
+      btnTest.textContent = '测试连接';
+      list = Array.isArray(list) ? list : [];
+      if (!list.length) {
+        models = [];
+        testedSig = '';
+        renderModels();
+        syncSave();
+        msg('连接失败：接口没有返回任何可用模型，请检查接口地址和 API Key。', 'err');
+        return;
+      }
+      models = list;
+      testedSig = reqSig;
+      renderModels();
+      syncSave();
+      elModelHint.textContent = '已读取 ' + list.length + ' 个可用模型，请选择一个后才能保存配置。';
+      msg('连接成功，共读取到 ' + list.length + ' 个可用模型，请在「可用模型」中选择一个。', 'ok');
+    }).catch(function (e) {
+      if (seq !== testSeq) return;
+      testing = false;
+      btnTest.disabled = false;
+      btnTest.textContent = '测试连接';
+      models = [];
+      testedSig = '';
+      renderModels();
+      syncSave();
+      msg('连接失败：' + (e && e.message ? e.message : '未知错误')
+        + '　请检查接口地址、API Key 和网络是否正常。', 'err');
+    });
   });
 
   /* ---------- 保存 ---------- */
-  $('btnSave').addEventListener('click', function () {
-    var ep = ($('fEndpoint').value || '').trim();
-    var key = ($('fKey').value || '').trim();
-    var model = $('fModel').value;
+  btnSave.addEventListener('click', function () {
+    if (!canSave()) { syncSave(); return; }
+    var ep = (elEndpoint.value || '').trim();
+    var key = (elKey.value || '').trim();
+    var model = elModel.value;
+    if (!/^https?:\/\//i.test(ep)) { msg('接口地址要以 http:// 或 https:// 开头', 'err'); return; }
 
-    if (ep && !/^https?:\/\//i.test(ep)) { msg('接口地址要以 http:// 或 https:// 开头', 'err'); return; }
-    if (key && !/^[A-Za-z0-9_\-\.]{12,}$/.test(key)) { msg('API Key 格式看起来不对，请检查是否完整', 'err'); return; }
-
-    var ok = AI.saveCfg({ endpoint: ep || undefined, apiKey: key, model: model });
+    var ok = AI.saveCfg({ endpoint: ep, apiKey: key, model: model, useProxy: false });
     if (!ok) { msg('保存失败：浏览器存储不可用（可能是无痕模式）', 'err'); return; }
     cfg = AI.getCfg();
     syncSwitches();
     refreshStat();
-    msg('已保存。' + (AI.isReady() ? 'AI 已可用，去刷题页试试。' : '还需要打开上方开关并填好 Key 才会生效。'), 'ok');
-  });
-
-  /* ---------- 测试 ---------- */
-  $('btnTest').addEventListener('click', function () {
-    var btn = this;
-    var ep = ($('fEndpoint').value || '').trim();
-    var key = ($('fKey').value || '').trim();
-    var model = $('fModel').value;
-    AI.saveCfg({ endpoint: ep, apiKey: key, model: model });
-    cfg = AI.getCfg();
-
-    if (!cfg.endpoint) { msg('请先填写接口地址', 'err'); return; }
-    if (!cfg.useProxy && !cfg.apiKey) { msg('请先填写 API Key', 'err'); return; }
-
-    var old = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '测试中…';
-    msg('正在连接 ' + cfg.endpoint + ' …', 'info');
-
-    AI.test().then(function (r) {
-      btn.disabled = false;
-      btn.textContent = old;
-      msg('连接成功　用时 ' + r.ms + ' ms　模型 ' + r.model + '　返回："' + r.reply + '"', 'ok');
-    }).catch(function (e) {
-      btn.disabled = false;
-      btn.textContent = old;
-      msg('连接失败：' + (e && e.message ? e.message : '未知错误')
-        + '　请检查 Key 是否有效、接口地址是否正确、网络是否通畅。', 'err');
-    });
-  });
-
-  /* ---------- 清缓存 ---------- */
-  $('btnClearCache').addEventListener('click', function () {
-    AI.clearCache();
-    refreshStat();
-    msg('AI 缓存已清空', 'ok');
-  });
-
-  /* ---------- 诊断 ---------- */
-  $('btnDiag').addEventListener('click', function () {
-    var btn = this;
-    var box = $('diagBox');
-    // 先把表单里的值存进去，再诊断
-    AI.saveCfg({
-      endpoint: ($('fEndpoint').value || '').trim(),
-      apiKey: ($('fKey').value || '').trim(),
-      model: $('fModel').value
-    });
-
-    var old = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '诊断中…';
-    box.className = 'diag-box show';
-    box.innerHTML = '<div class="diag-item ok"><div class="diag-body"><div class="diag-detail">正在检查…</div></div></div>';
-
-    AI.diagnose().then(function (steps) {
-      btn.disabled = false;
-      btn.textContent = old;
-      var html = '';
-      steps.forEach(function (s) {
-        html += '<div class="diag-item ' + (s.ok ? 'ok' : 'bad') + '">'
-          + '<span class="diag-ico">' + (s.ok ? '✓' : '✕') + '</span>'
-          + '<div class="diag-body"><div class="diag-name">' + s.name + '</div>'
-          + '<div class="diag-detail">' + s.detail + '</div></div></div>';
-      });
-      var allOk = steps.every(function (s) { return s.ok; });
-      if (allOk) {
-        html += '<div class="diag-item ok"><span class="diag-ico" data-icon="check"></span><div class="diag-body">'
-          + '<div class="diag-name">全部正常</div><div class="diag-detail">可以点「测试连接」或直接去刷题页使用 AI。</div></div></div>';
-      }
-      box.innerHTML = html;
-    }).catch(function (e) {
-      btn.disabled = false;
-      btn.textContent = old;
-      box.innerHTML = '<div class="diag-item bad"><span class="diag-ico">✕</span><div class="diag-body">'
-        + '<div class="diag-name">诊断失败</div><div class="diag-detail">' + (e && e.message ? e.message : '未知错误') + '</div></div></div>';
-    });
+    msg('已保存：接口地址、API Key 与模型「' + model + '」已更新。'
+      + (AI.isReady() ? 'AI 已可用，去刷题页试试。' : '打开上方「启用 AI 增强」开关后生效。'), 'ok');
   });
 
   /* ---------- 演示 ---------- */
