@@ -1,0 +1,101 @@
+# ==================================================================
+# cet-free（四级刷题网站）· .gitignore
+#
+# 分工（见 assets/deploy-config.js 与 docs/放网上部署清单-大白话.md）：
+#   · GitHub 仓库  → 网页、脚本、样式、小 JSON、文档
+#   · Cloudflare R2 → 大文件：音频 mp3、完整题库 bank.json
+#   · 浏览器本地   → 做题记录 / 错题本 / 生词本 / AI Key（localStorage、IndexedDB，本就不落盘）
+# 下列规则只影响 git 是否跟踪文件，不会删除本地文件。
+# ==================================================================
+
+# ---------- 依赖与缓存 ----------
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+*.egg-info/
+dist/
+build/
+
+# ---------- 本地配置 / 密钥（后续若把凭证拆成独立文件，放这里） ----------
+.env
+.env.*
+!.env.example
+*.local
+*.local.js
+*.secret
+*.pem
+*.key
+secrets.json
+# 与线上部署相关的个人配置（如拆分出来的账号、token、代理地址）
+assets/deploy-config.local.js
+assets/ai-config.local.js
+assets/gate-config.local.js
+
+# ---------- WorkBuddy / 本地代理工具产物 ----------
+# 记忆、计划、OCR 缓存、临时脚本等本机工作区数据，不随仓库走
+.workbuddy/
+
+# ---------- 操作系统与编辑器 ----------
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+*~
+.history/
+
+# ---------- 日志与临时文件 ----------
+*.log
+npm-debug.log*
+yarn-error.log*
+*.tmp
+*.temp
+.cache/
+tmp/
+temp/
+
+# ---------- 备份 / 历史版本（开发过程留档） ----------
+# assets/ 下现在有 gate.js.before_pwd、practice.js.before_meta 等十几份
+*.before_*
+*.bak
+*.backup
+*.orig
+*.old
+*.rej
+*.save
+*.copy
+
+# ---------- 一次性数据修补脚本（写死本机绝对路径，非站点运行代码） ----------
+/fix_special.py
+/assets/*.py
+
+# ---------- 音频：全量走 R2，不进 GitHub ----------
+# audio/ 下 77 个 mp3 约 900 MB，超过 GitHub 仓库舒适体积
+/audio/*.mp3
+/audio/*.m4a
+/audio/*.wav
+# 保留说明，别把整个 audio/ 目录忽略掉
+!/audio/README.md
+
+# ---------- 完整题库：走 R2，不进 GitHub ----------
+# 约 18 MB，线上由 deploy-config.js 指向 R2；本地由 serve.py 直接读磁盘
+/data/bank.json
+
+# 以下小文件可忽略的反面示例（特意写出来提醒别误伤）：
+#   data/bank-meta.json     约 220 KB，首页索引，GitHub Pages 同源加载
+#   data/listening-time.json 约 110 KB，听力时间戳
+#   data/cet4-dict.json     约 185 KB，词库
+#   assets/login-*-preview.png  登录页轮播图，gate.js 直接引用
+#   .nojekyll               GitHub Pages 必需

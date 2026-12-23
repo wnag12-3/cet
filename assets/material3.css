@@ -1,0 +1,214 @@
+/* ==================================================================
+ * Material 3 (Material You) 组件层
+ * 在 styles.css / practice.css / newfeatures.css 之后加载，统一覆盖为 M3 视觉语言。
+ * 设计三要素：Material = 有形材质 · Color = 动态色调 · Type = Roboto 排版
+ * - 色彩：tonal 角色（primary / container / surface / outline）
+ * - 形状：按钮全圆角药丸，卡片 12/16px，对话框 28px
+ * - 状态：state layer（hover 8% / focus 10% / pressed 12%）
+ * - 海拔：tonal + 柔和投影（--elev-1/2/3）
+ * ================================================================== */
+
+/* ---------- 排版：M3 type scale ---------- */
+.top h1 { font-size: 24px; font-weight: 500; letter-spacing: 0; line-height: 32px; }
+.top .sub { font-size: 12px; font-weight: 400; line-height: 16px; }
+.card-head h2 { font-size: 22px; font-weight: 500; line-height: 28px; letter-spacing: 0; }
+.land-title { font-size: 24px; font-weight: 500; line-height: 32px; }
+.stat .v { font-size: 26px; font-weight: 500; letter-spacing: 0; }
+.btn { font-weight: 500; letter-spacing: .01em; }
+button, .btn, .chip, .opt-btn, .seg-chip, .rp-btn { font-family: var(--font); }
+
+/* ---------- 顶部应用栏：M3 filled top app bar（纯色，无渐变） ---------- */
+.top {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  padding: 22px 0 50px;
+}
+.brand .logo {
+  border-radius: var(--shape-md);
+  background: var(--md-on-primary);
+  color: var(--md-primary);
+  border: 0;
+  font-weight: 700;
+}
+.top .sub { color: var(--md-on-primary); opacity: .85; }
+.top .pill {
+  color: var(--md-on-primary);
+  background: rgba(255,255,255,.16);
+  border: 0;
+  font-weight: 500;
+  letter-spacing: .01em;
+}
+/* 顶栏图标按钮：M3 filled tonal on primary */
+.top-btn {
+  border-radius: var(--shape-full);
+  background: rgba(255,255,255,.16);
+  color: var(--md-on-primary);
+  border: 0;
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+}
+.top-btn:hover { background: rgba(255,255,255,.26); color: var(--md-on-primary); }
+
+/* ---------- 按钮：M3 药丸 + state layer ---------- */
+.btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--shape-full);
+  border: 0;
+  min-height: 40px;
+  padding: 10px 22px;
+  font-size: 14px;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow .18s, background .18s;
+}
+.btn::after {
+  content: ''; position: absolute; inset: 0;
+  background: currentColor; opacity: 0;
+  transition: opacity .15s; pointer-events: none;
+}
+.btn:hover::after { opacity: .08; }
+.btn:active::after { opacity: .14; }
+.btn:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
+.btn.primary {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: var(--elev-1);
+}
+.btn.primary:hover { background: var(--md-primary); box-shadow: var(--elev-2); }
+/* outlined（描边）按钮 */
+.btn.ghost {
+  background: transparent;
+  color: var(--md-primary);
+  border: 1px solid var(--md-outline);
+}
+.btn.ghost:hover { background: var(--md-primary-container); border-color: var(--md-primary); color: var(--md-on-primary-container); }
+.btn.danger-ghost {
+  background: transparent; color: var(--md-error);
+  border: 1px solid var(--md-outline);
+}
+.btn.danger-ghost:hover { background: var(--md-error-container); border-color: var(--md-error); }
+.btn.sm { min-height: 34px; padding: 7px 15px; font-size: 12.5px; border-radius: var(--shape-full); }
+
+/* ---------- 卡片：M3 elevated surface，12/16px 圆角 ---------- */
+.card, .stat, .ex-card, .res-hero, .grp, .feat, .lp-card,
+.paper, .rv, .modal-card, .transcript, .ref-box, .fb {
+  border-radius: var(--shape-lg);
+  border: 0;
+  box-shadow: var(--elev-1);
+}
+.card { background: var(--md-surface-container-low); }
+.modal-card { border-radius: var(--shape-xl); box-shadow: var(--elev-3); }
+.stat { background: var(--md-surface-container-low); }
+.stat .k, .stat .s { font-size: 12px; font-weight: 400; }
+
+/* ---------- 筛选 / 芯片：M3 filter chip（药丸 + tonal） ---------- */
+.chips {
+  background: transparent;
+  border-radius: var(--shape-full);
+  gap: 8px;
+  padding: 0;
+}
+.chip {
+  border-radius: var(--shape-full);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface);
+  color: var(--md-on-surface-variant);
+  padding: 7px 16px;
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+}
+.chip:hover { color: var(--md-on-surface); background: var(--md-surface-container-high); }
+.chip.on {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  border-color: transparent;
+  box-shadow: none;
+}
+.filter-row .chip em { background: transparent; color: inherit; }
+
+/* 搜索框：M3 filled text field（底部指示线由 focus 强调） */
+.search {
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--shape-sm);
+  background: var(--md-surface-container-high);
+}
+.search:focus { border-color: var(--md-primary); box-shadow: none; border-width: 2px; }
+
+/* ---------- 标签：M3 tonal badge ---------- */
+.tag { border-radius: var(--shape-full); font-weight: 500; letter-spacing: .01em; }
+.tag.lv4 { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.mode-tag { border-radius: var(--shape-xs); font-weight: 600; }
+
+/* ---------- 进度条：M3 linear progress（4px 轨道 + 圆角） ---------- */
+.ex-prog { height: 6px; background: var(--md-primary-container); border-radius: var(--shape-full); }
+.ex-prog i { background: var(--md-primary); border-radius: var(--shape-full); }
+.grp-bar { height: 6px; background: var(--md-primary-container); border-radius: var(--shape-full); }
+.grp-bar i { background: var(--md-primary); border-radius: var(--shape-full); }
+.lp-g-bar i { background: var(--md-primary); }
+
+/* ---------- 听力播放按钮：M3 filled tonal icon button ---------- */
+.ap-btn {
+  border-radius: var(--shape-full);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: var(--elev-1);
+}
+.ap-btn:hover { background: var(--md-primary); box-shadow: var(--elev-2); }
+.ap-btn.txt { background: var(--md-surface-container-high); color: var(--md-on-surface-variant); border-radius: var(--shape-full); }
+.ap-btn.txt.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); box-shadow: none; }
+
+/* ---------- 答题选项：M3 selectable card + state layer ---------- */
+.opt-btn {
+  position: relative; overflow: hidden;
+  border-radius: var(--shape-md);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface);
+  -webkit-tap-highlight-color: transparent;
+}
+.opt-btn::after { content: ''; position: absolute; inset: 0; background: var(--md-primary); opacity: 0; transition: opacity .15s; pointer-events: none; }
+.opt-btn:hover:not(:disabled)::after { opacity: .05; }
+.opt-btn .ltr { border-radius: var(--shape-sm); background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
+.opt-btn.sel { border: 2px solid var(--md-primary); background: var(--md-primary-container); }
+.opt-btn.sel .ltr { background: var(--md-primary); color: var(--md-on-primary); }
+.opt-btn.good { background: var(--md-success-container); border-color: var(--md-success); }
+.opt-btn.bad { background: var(--md-error-container); border-color: var(--md-error); }
+.lopt { border-radius: var(--shape-md); }
+.wopt { border-radius: var(--shape-md); }
+
+/* ---------- 判分反馈：M3 tonal container ---------- */
+.fb.ok { background: var(--md-success-container); border-color: transparent; }
+.fb.bad { background: var(--md-error-container); border-color: transparent; }
+.fb-title { font-weight: 600; }
+
+/* ---------- 底部翻页栏：M3 bottom bar ---------- */
+.qnav {
+  border-radius: var(--shape-lg) var(--shape-lg) 0 0;
+  background: var(--md-surface-container);
+  border: 0;
+  border-top: 1px solid var(--md-outline-variant);
+}
+
+/* ---------- 答题卡弹层：M3 dialog / bottom sheet ---------- */
+.modal-head .x { background: var(--md-surface-container-high); border-radius: var(--shape-full); }
+.snum { border-radius: var(--shape-sm); border: 1px solid var(--md-outline-variant); }
+.snum.done { background: var(--md-primary-container); border-color: var(--md-primary-container); color: var(--md-on-primary-container); }
+.snum.right { background: var(--md-success); border-color: var(--md-success); }
+.snum.wrong { background: var(--md-error); border-color: var(--md-error); }
+.snum.cur { outline: 3px solid var(--md-primary); outline-offset: 1px; }
+
+/* ---------- 结果页 ---------- */
+.res-score { font-weight: 500; letter-spacing: -1px; }
+.rv.ok { border-left-color: var(--md-success); }
+.rv.bad { border-left-color: var(--md-error); }
+.rv-mark { font-weight: 600; }
+
+/* ---------- Snackbar（toast）：M3 inverse surface ---------- */
+.toast {
+  background: var(--md-inverse-surface);
+  color: var(--md-inverse-on-surface);
+  border-radius: var(--shape-sm);
+  font-weight: 400;
+}
+
+/* ---------- 拖拽调参手柄 / 分段按钮 ---------- */
+.seg-chip, .rp-btn { border-radius: var(--shape-full); font-weight: 500; }
