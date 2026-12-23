@@ -99,3 +99,6 @@ temp/
 #   data/cet4-dict.json     约 185 KB，词库
 #   assets/login-*-preview.png  登录页轮播图，gate.js 直接引用
 #   .nojekyll               GitHub Pages 必需
+
+# ---------- 本地生成的架构评审文档（不纳入版本控制） ----------
+docs/

@@ -356,23 +356,83 @@
    *   2. 拉取模型列表（验证 Key 本身是否有效）
    *   3. 用当前模型发一条最小请求
    * ---------------------------------------------------------------- */
-  function listModels() {
-    var url = cfg.endpoint.replace(/\/+$/, '') + '/models';
+  /**
+   * 读取可用模型列表。
+   * 不传参数时沿用已保存配置（诊断用）；传入 { endpoint, apiKey } 时按表单当前值请求，
+   * 成功返回去重后的模型 id 数组。
+   */
+  function listModels(opts) {
+    opts = opts || {};
+    var hasOverride = opts.endpoint != null || opts.apiKey != null;
+    var endpoint = String(opts.endpoint != null ? opts.endpoint : (cfg.endpoint || '')).trim();
+    var apiKey = String(opts.apiKey != null ? opts.apiKey : (cfg.apiKey || '')).trim();
+    var useProxy = opts.useProxy != null ? !!opts.useProxy : (hasOverride ? false : !!cfg.useProxy);
+    var timeoutMs = opts.timeout || cfg.timeout || 20000;
+
+    if (!endpoint) return Promise.reject(new Error('请先填写接口地址'));
+    if (!useProxy && !apiKey) return Promise.reject(new Error('请先填写 API Key'));
+
+    var url = endpoint.replace(/\/+$/, '') + '/models';
     var headers = {};
-    if (!cfg.useProxy && cfg.apiKey) headers['Authorization'] = 'Bearer ' + cfg.apiKey;
-    return fetch(url, { method: 'GET', headers: headers })
-      .then(function (r) {
+    if (!useProxy && apiKey) headers['Authorization'] = 'Bearer ' + apiKey;
+
+    var ctl = null;
+    var timer = null;
+    var settled = false;
+
+    return new Promise(function (resolve, reject) {
+      function done(err, val) {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (err) reject(err); else resolve(val);
+      }
+
+      timer = setTimeout(function () {
+        try { if (ctl) ctl.abort(); } catch (e) { /* 忽略 */ }
+        done(new Error('请求超时（' + Math.round(timeoutMs / 1000) + ' 秒）'));
+      }, timeoutMs);
+
+      if (typeof AbortController !== 'undefined') {
+        try { ctl = new AbortController(); } catch (e) { ctl = null; }
+      }
+
+      var req;
+      try {
+        req = fetch(url, { method: 'GET', headers: headers, signal: ctl ? ctl.signal : undefined });
+      } catch (e) {
+        done(e);
+        return;
+      }
+
+      req.then(function (r) {
         if (!r.ok) {
           return r.text().then(function (t) {
-            throw new Error('HTTP ' + r.status + (t ? '：' + String(t).slice(0, 200) : ''));
+            var msg = 'HTTP ' + r.status;
+            try {
+              var j = JSON.parse(t);
+              if (j && j.error && j.error.message) msg += '：' + j.error.message;
+              else if (j && j.message) msg += '：' + j.message;
+            } catch (e) { if (t) msg += '：' + String(t).slice(0, 160); }
+            throw new Error(msg);
           });
         }
         return r.json();
-      })
-      .then(function (j) {
+      }).then(function (j) {
         var arr = (j && (j.data || j.models)) || [];
-        return arr.map(function (m) { return m.id || m.name || String(m); }).filter(Boolean);
+        var out = [];
+        for (var i = 0; i < arr.length; i++) {
+          var m = arr[i];
+          var id = typeof m === 'string' ? m : (m && (m.id || m.name));
+          id = id == null ? '' : String(id).trim();
+          if (id && out.indexOf(id) < 0) out.push(id);
+        }
+        done(null, out);
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') done(new Error('请求超时（' + Math.round(timeoutMs / 1000) + ' 秒）'));
+        else done(e);
       });
+    });
   }
 
   function diagnose() {
