@@ -1681,6 +1681,20 @@
     return { CET4: n4, CET6: n6, ALL: n4 + n6 };
   }
 
+  /**
+   * 打开「专项练习」视图。
+   * renderSpecial() 依赖完整题库（bank.papers），而首次进入时 bank 是空的
+   * （轻量索引给的是 metaBank，不是 bank）。
+   * 这里统一处理：bank 就绪 → 直接渲染；否则用 withFullBank 等下载完再渲染，
+   * 避免先渲染出「题库还是空的」而之后没人重新渲染。
+   */
+  function openSpecial() {
+    withFullBank(function () {
+      renderSpecial();
+      showView('special');
+    });
+  }
+
   function renderSpecial() {
     if (!el.special) return;
     var papers = bank.papers || [];
@@ -3258,7 +3272,7 @@
     if (wasWrong || wasSpecial) { ses = null; stopTimer(); pauseAudio(); }
     else discardSession();
     if (wasWrong) { wrongPaper = null; renderWrong(); showView('wrong'); return; }
-    if (wasSpecial) { specialPaper = null; renderSpecial(); showView('special'); return; }
+    if (wasSpecial) { specialPaper = null; openSpecial(); return; }
     goStart();
   }
 
@@ -5952,7 +5966,7 @@
     if (to === 'start') { goStart(); }
     else if (to === 'wrong') { renderWrong(); showView('wrong'); }
     else if (to === 'vocab') { renderVocab(); showView('vocab'); }
-    else if (to === 'special') { renderSpecial(); showView('special'); }
+    else if (to === 'special') { openSpecial(); }
     else if (to === 'data') { restorePending = null; renderData(); showView('data'); }
   });
 
@@ -6184,7 +6198,7 @@
       if (!lr2) return;
       startSession(findPaper(lr2.paper.id) || lr2.paper, 'analysis');
     } else if (act === 'back') {
-      if (lastResult && lastResult.special) { specialPaper = null; renderSpecial(); showView('special'); return; }
+      if (lastResult && lastResult.special) { specialPaper = null; openSpecial(); return; }
       if (lastResult && lastResult.wrongMode) { wrongPaper = null; renderWrong(); showView('wrong'); return; }
       goStart();
     }
@@ -6385,7 +6399,7 @@
     if (gp) ses = null;
     else if (ses) discardSession();
 
-    if (gp === 'special') { renderSpecial(); showView('special'); return; }
+    if (gp === 'special') { openSpecial(); return; }
     if (gp === 'wrong') {
       renderWrong();
       showView('wrong');
