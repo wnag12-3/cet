@@ -1,0 +1,166 @@
+/* 首页使用指南：沿用练习册的纸页、墨蓝、朱砂点记。 */
+.study-workbench .study-guide {
+  margin-top: 28px;
+}
+
+.study-guide .guide-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 20px 48px;
+  padding-bottom: 26px;
+}
+
+.guide-eyebrow {
+  margin: 0 0 8px;
+  color: var(--wb-mark);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .14em;
+}
+
+.study-workbench .guide-head h2 {
+  margin: 0 0 10px;
+  font-size: 25px;
+  line-height: 1.4;
+}
+
+.guide-intro p:last-child {
+  margin: 0;
+  color: var(--wb-mute);
+  font-size: 13.5px;
+}
+
+.guide-functions,
+.guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-functions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.guide-functions li {
+  padding: 14px 16px 15px;
+  background: var(--wb-paper-2);
+  border: 1px solid var(--wb-line-2);
+  border-top: 2px solid var(--wb-accent);
+  border-radius: 0 0 3px 3px;
+}
+
+.guide-functions strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--wb-ink);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: .04em;
+}
+
+.guide-functions p {
+  margin: 0;
+  color: var(--wb-ink-2);
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.guide-notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  border-top: 1px solid var(--wb-line);
+}
+
+.guide-notes > section {
+  min-width: 0;
+  padding: 19px 0 0;
+}
+
+.guide-notes > section + section {
+  margin-left: 28px;
+  padding-left: 28px;
+  border-left: 1px solid var(--wb-line-2);
+}
+
+.guide-notes h3 {
+  margin: 0 0 11px;
+  color: var(--wb-ink-2);
+  font-family: var(--wb-song);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: .09em;
+}
+
+.guide-steps {
+  display: grid;
+  gap: 4px;
+}
+
+.guide-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  color: var(--wb-ink-2);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.guide-step-no {
+  flex: none;
+  color: var(--wb-mark);
+  font-family: var(--wb-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.guide-notes p {
+  margin: 0 0 4px;
+  color: var(--wb-ink-2);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.guide-notes p:last-child {
+  margin-bottom: 0;
+  color: var(--wb-mute);
+}
+
+@media (max-width: 760px) {
+  .study-workbench .study-guide {
+    margin-top: 24px;
+  }
+
+  .study-guide .guide-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 17px;
+    padding-bottom: 18px;
+  }
+
+  .study-workbench .guide-head h2 {
+    font-size: 22px;
+  }
+
+  .guide-notes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guide-notes > section {
+    padding-top: 16px;
+  }
+
+  .guide-notes > section + section {
+    margin: 17px 0 0;
+    padding: 16px 0 0;
+    border-left: 0;
+    border-top: 1px dashed var(--wb-line-2);
+  }
+}
+
+@media (max-width: 400px) {
+  .guide-functions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
