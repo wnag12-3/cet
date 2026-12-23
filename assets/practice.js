@@ -2623,10 +2623,9 @@
     return fullBankPromise;
   }
 
-  /** 真正下载题库 */
-  function downloadBank(onProgress) {
+  /** 下载单份题库文件 */
+  function downloadBankOnce(url, onProgress) {
     return new Promise(function (resolve, reject) {
-      var url = bankUrlOf();
       var xhr = new XMLHttpRequest();
       xhr.open('GET', url + '?v=' + Date.now(), true);
       xhr.responseType = 'text';
@@ -2652,6 +2651,17 @@
       };
       xhr.onerror = function () { reject(new Error('网络错误')); };
       xhr.send();
+    });
+  }
+
+  /** 真正下载题库；本地 data/bank.json 不存在（如别人 clone/fork 后）时回退到 R2 公开地址 */
+  function downloadBank(onProgress) {
+    var url = bankUrlOf();
+    var fallback = (window.CET_DEPLOY && window.CET_DEPLOY.bankFallbackUrl) || '';
+    if (!fallback || fallback === url) return downloadBankOnce(url, onProgress);
+    return downloadBankOnce(url, onProgress).catch(function () {
+      if (onProgress) onProgress(0, 0, 0);
+      return downloadBankOnce(fallback, onProgress);
     });
   }
 

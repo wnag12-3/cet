@@ -27,6 +27,9 @@
       return isLocal() ? 'data/bank.json' : R2_BASE + '/data/bank.json';
     },
 
+    // 题库兜底地址：本地仓库没有 data/bank.json（如别人 clone / fork 后）时自动回退到这里
+    bankFallbackUrl: R2_BASE + '/data/bank.json',
+
     // 轻量索引（16KB，首页专用）：走 GitHub Pages，同源最快
     get metaUrl() {
       return isLocal() ? 'data/bank-meta.json' : 'data/bank-meta.json';

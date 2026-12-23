@@ -52,6 +52,7 @@ class Handler(SimpleHTTPRequestHandler):
     server_version = 'CetFreeLocal/1.0'
 
     def end_headers(self):
+        self.send_header('X-Served-By', 'CetFreeLocal')   # 供 start.bat 识别"是不是本站在运行"
         self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Cache-Control', 'no-store, max-age=0')
         super().end_headers()
@@ -104,7 +105,12 @@ def main():
     args = ap.parse_args()
     root = os.path.abspath(args.root)
     handler = partial(Handler, directory=root)
-    httpd = ThreadingHTTPServer((args.bind, args.port), handler)
+    try:
+        httpd = ThreadingHTTPServer((args.bind, args.port), handler)
+    except OSError as e:
+        print('cannot listen on %s:%d (%s)' % (args.bind, args.port, e))
+        print('port may be in use; try another one: --port %d' % (args.port + 1))
+        sys.exit(1)
     print('cet-free local server: http://%s:%d/index.html  (root: %s)' % (args.bind, args.port, root))
     print('close this window or press Ctrl+C to stop')
     sys.stdout.flush()
