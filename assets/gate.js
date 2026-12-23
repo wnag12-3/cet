@@ -4,10 +4,18 @@
  * 用法：在每个页面的 <head> 最前面引入
  *   <script src="assets/gate.js"></script>
  *
- * 行为：
+ * 行为（LOGIN_ENABLED = true 时）：
  *   - 未登录 → 用遮罩盖住整页，显示登录框
  *   - 登录成功 → 存 localStorage，刷新后仍有效
  *   - 点「退出」→ 清除登录状态
+ *
+ * 当前状态：登录页暂时禁用（LOGIN_ENABLED = false）。
+ *   - 访客直接进入页面，不隐藏内容、不弹登录框、不显示「退出登录」
+ *   - 登录界面、校验与登录态读写逻辑全部保留；已有登录态不会清除
+ *   - 重新启用：把下面 LOGIN_ENABLED 改为 true（唯一开关，无需改 HTML）
+ *   - 临时预览/联调：在地址后加 ?gate=1 可只对当前访问生效；或先设置
+ *     window.CET_GATE_ENABLED = true/false 再加载本脚本
+ *   - 编程接口：window.CetGate（isEnabled / isAuthed / requireLogin / logout）
  *
  * 注意：
  *   - 这是前端门禁，能挡住普通访客，但挡不住懂技术的人看源码。
@@ -23,7 +31,23 @@
    * ------------------------------------------------ */
   var EXPECT = '516233045';   // 账号 www123 + 密码 123456
 
+  /* ---------- 门禁总开关 ----------
+   * false：暂时禁用登录页，直接放行（当前）
+   * true ：恢复登录页，未登录访客被遮罩拦截
+   * ---------------------------------- */
+  var LOGIN_ENABLED = false;
+
   var KEY = 'cet_gate_v1';
+
+  function isEnabled() {
+    // 允许外层（配置脚本 / 单页测试）在加载前用布尔值覆盖总开关
+    if (typeof window.CET_GATE_ENABLED === 'boolean') return window.CET_GATE_ENABLED;
+    // 仅保留「强制开启」的联调入口；门禁开启后 ?gate=0 不能绕过
+    try {
+      if (/(?:^|[?&])gate=1(?:&|$)/.test(location.search)) return true;
+    } catch (e) { }
+    return LOGIN_ENABLED;
+  }
 
   function hash(s) {
     // 简单的字符串散列，避免明文存在 localStorage 里
@@ -287,7 +311,8 @@
 
   /* ---------------- 启动 ---------------- */
 
-  function boot() {
+  // 执行门禁：已登录只补「退出登录」；未登录先隐藏页面再弹登录框
+  function enforce() {
     if (isAuthed()) {
       if (document.body) addLogout();
       else document.addEventListener('DOMContentLoaded', addLogout);
@@ -302,6 +327,35 @@
       else document.addEventListener('DOMContentLoaded', show);
     }
   }
+
+  function boot() {
+    // 总开关关闭：直接放行页面，不注入遮罩、不隐藏内容、不添退出按钮
+    if (!isEnabled()) return;
+    enforce();
+  }
+
+  /* 对外接口：后续需要登录页或手动控制时使用 */
+  window.CetGate = {
+    isEnabled: isEnabled,             // 当前是否启用登录页
+    isAuthed: isAuthed,               // 当前浏览器是否已有登录态
+    requireLogin: function () {       // 手动触发门禁（不受总开关限制）；返回是否已拦截
+      if (isAuthed()) {
+        if (document.body) addLogout();
+        else document.addEventListener('DOMContentLoaded', addLogout);
+        return false;
+      }
+      if (document.body) {
+        enforce();
+      } else {
+        document.addEventListener('DOMContentLoaded', enforce);
+      }
+      return true;
+    },
+    logout: function () {             // 清除登录态并刷新
+      clear();
+      location.reload();
+    }
+  };
 
   boot();
 })();
