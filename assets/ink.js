@@ -422,7 +422,7 @@
     w.pendingStrokes = strokes;
     saveReading({ font:readingFonts, state:{pending:true, ref:w.ref, target:{x:w.target.x,y:w.target.y}, strokes:strokes, at:Date.now()} });
     redraw(); refreshWriting();
-    window.CETInkWriting.recognize(w, strokes, {}).then(function (result) {
+    CETInkWriting.recognize(w, strokes, {}).then(function (result) {
       settleReading(id, scene, result);
     }).catch(function () { settleReading(id, scene, { error: 'recognition failed' }); });
   }
@@ -556,7 +556,7 @@
   function saveCfg() {
     try {
       localStorage.setItem(K_CFG, JSON.stringify({
-        tool: state.tool, color: state.color, size: state.size, handwriting: state.handwriting,
+        tool: state.tool, pen: state.pen, color: state.color, size: state.size, handwriting: state.handwriting,
         fontFamily: state.fontFamily, textFont: state.textFont, fontSize: state.fontSize,
         bold: state.bold, italic: state.italic, underline: state.underline,
         barFolded: state.barFolded, barPos: state.barPos, beauty:state.beauty, beauty: state.beauty
@@ -1353,7 +1353,8 @@
   }
 
   function startStroke(e) {
-    if (!state.on) return;
+    if (!state.on||state.tool!=='pen')return;
+    if(window.CETInkBeauty){var ink=CETInkBeauty.begin(pos(e),e.pressure,e.timeStamp);ink.id='pen-'+(++textSeq);ink.brush='ballpoint';ink.color=state.color;ink.w=3.2*([.68,1,1.4][state.size]||1);ink.alpha=1;ink.pointer=e.pointerId;state.strokes.push(ink);state.lastInk=ink;state.drawing=true;state.last=pos(e);redraw();return;}
     var t = toolDef();
     state.drawing = true;
     state.last = pos(e);
@@ -1427,7 +1428,7 @@
     if (!state.drawing) return;
     if(state.lastInk&&state.lastInk.type==='beauty'){CETInkBeauty.finish(state.lastInk);redraw();state.lastInk=null;}
     if (state.lastInk && state.lastInk.type==='beauty') { CETInkBeauty.finish(state.lastInk); redraw(); state.lastInk=null; }
-    state.drawing = false;
+    state.drawing = false;state.tool='pen';state.pen='pen';
     state.last = null;
     saveStrokes();
   }
@@ -1455,192 +1456,22 @@
     return { layer: layer, bar: bar };
   }
 
-  function buildBar() {
-    var box = ensureContainer();
-    var bar = box.bar;
-    if (!bar) return;
-    try { bar.classList.add('polished'); } catch (e) { }
-    var barWasFolded = bar.classList.contains('ik-folded');
-
-    var h = '';
-
-    /* 拖动把手 + 收起按钮 */
-    h += '<div class="ik-head" data-ik-drag="1">';
-    h += '<span class="ik-grip" title="拖动移动">⠿</span>';
-    h += '<span class="ik-title">手写美化</span>';
-    h += '<button type="button" class="ik-fold" data-ik-act2="fold" title="收起 / 展开">－</button>';
-    h += '</div>';
-
-    /* 收起后只显示的小圆点 */
-    h += '<button type="button" class="ik-mini" data-ik-act2="unfold" title="展开批注工具">✎</button>';
-
-    /* 主体 */
-    h += '<div class="ik-body">';
-
-    /* 第 1 行：颜色 + 粗细 */
-    h += '<div class="ik-top">';
-    h += '<div class="ik-colors">';
-    COLORS.forEach(function (c) {
-      h += '<button type="button" class="ik-color' + (c === state.color ? ' on' : '') + '"'
-        + ' data-ik-color="' + c + '" style="--c:' + c + '" aria-label="颜色 ' + c + '"></button>';
-    });
-    h += '</div>';
-    h += '<div class="ik-sizes">';
-    [['细', 0], ['中', 1], ['粗', 2]].forEach(function (sz) {
-      h += '<button type="button" class="ik-size' + (state.size === sz[1] ? ' on' : '') + '"'
-        + ' data-ik-size="' + sz[1] + '"><i style="width:' + (3 + sz[1] * 4) + 'px;height:' + (3 + sz[1] * 4) + 'px"></i>'
-        + '<span>' + sz[0] + '</span></button>';
-    });
-    h += '</div>';
-    h += '</div>';
-
-    /* 字体面板（文字工具时才显示） */
-    var chosen = [state.color, state.fontSize, state.bold, state.italic, state.underline].join(',');
-    /* Both editor panels stay mounted; only visibility switches. Replacing hidden
-       form controls while handling their click cancels the native button action. */
-    h += '<div class="ik-font" id="ikFontPanel" hidden>';
-    h += '<select class="ik-font-sel ik-text-font" id="ikFontFamily" aria-label="批注字体">';
-    h += '<option value="user"' + (state.textFont === 'user' ? ' selected' : '') + '>手写字体</option>';
-    FONTS.forEach(function (f) {
-      h += '<option value="' + f.key + '"'
-        + (f.key === state.textFont ? ' selected' : '')
-        + ' style="font-family:' + f.css + '">' + f.name + '</option>';
-    });
-    var ufs = (typeof CustomFonts !== 'undefined') ? CustomFonts.all() : [];
-    if (ufs.length) {
-      h += '<optgroup label="我导入的字体">';
-      ufs.forEach(function (u) {
-        var v = 'uf:' + u.family;
-        h += '<option value="' + v + '"'
-          + (v === state.textFont ? ' selected' : '')
-          + ' style="font-family:\'' + u.family + '\'">' + escHTML(u.name) + '</option>';
-      });
-      h += '</optgroup>';
-    }
-    h += '</select>';
-    h += '<button type="button" class="ik-fmt ik-import" data-ik-act2="importFont" title="导入字体文件（.ttf / .otf / .woff）">+</button>';
-    h += '<button type="button" class="ik-fmt ik-delfont" data-ik-act2="delFont" title="删除当前字形字体"' + (readingFontFor(state.textFont).custom ? '' : ' hidden') + '>−</button>';
-    h += '<input type="file" id="ikFontFile" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>';
-    h += '<select class="ik-font-size" id="ikFontSize" aria-label="字号">';
-    [12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48].forEach(function (n) {
-      h += '<option value="' + n + '"' + (n === state.fontSize ? ' selected' : '') + '>' + n + '</option>';
-    });
-    h += '</select>';
-    h += '<button type="button" class="ik-fmt' + (state.bold ? ' on' : '') + '" data-ik-fmt="bold" title="粗体"><b>B</b></button>';
-    h += '<button type="button" class="ik-fmt' + (state.italic ? ' on' : '') + '" data-ik-fmt="italic" title="斜体"><i>I</i></button>';
-    h += '<button type="button" class="ik-fmt' + (state.underline ? ' on' : '') + '" data-ik-fmt="underline" title="下划线"><u>U</u></button>';
-        h += '</div>';
-
-    if (state.tool === 'text') {
-      h += '<div class="ik-brush-panel" id="ikBeautyPanel">';
-      h += '<span class="ik-write-label">手写笔触</span><select id="ikBrushStyle" class="ik-font-sel" aria-label="手写笔触">';
-      ['ballpoint','fountain','pencil'].forEach(function (key) {
-        h += '<option value="' + key + '"' + (state.beauty.brush===key ? ' selected' : '') + '>' + CETInkBeauty.styles[key].name + '</option>';
-      });
-      h += '</select><span class="ik-write-label ik-brush-ink-label">英文墨迹</span>';
-      h += '<select id="ikInkFont" class="ik-font-sel" aria-label="英文墨迹"><option value="none">随笔形状</option>';
-      CETInkBeauty.forms.forEach(function (pack) {
-        h += '<option value="' + pack[0] + '"' + (state.beauty.font===pack[0] ? ' selected' : '') + '>' + CETInkBeauty.caps[pack[0]] + '</option>';
-      });
-      h += '</select></div>';
-    }
-    h += '<div class="ik-tools">';
-    TOOLS.forEach(function (t) {
-      h += '<button type="button" class="ik-tool' + (state.tool === t.key ? ' on' : '') + '"'
-        + ' data-ik-tool="' + t.key + '" aria-label="' + t.name + '">'
-        + iconSVG(t.key) + '<span>' + t.name + '</span></button>';
-    });
-    h += '<span class="ik-sep"></span>';
-    h += '<button type="button" class="ik-tool ik-tool-act" data-ik-act="undo" aria-label="撤销">'
-      + iconSVG('undo') + '<span>撤销</span></button>';
-    h += '<button type="button" class="ik-tool ik-tool-act ik-tool-wipe" data-ik-act="wipe" aria-label="清屏">'
-      + iconSVG('wipe') + '<span>清屏</span></button>';
-    h += '<button type="button" class="ik-tool ik-tool-act" data-ik-act="save" aria-label="保存">'
-      + iconSVG('save') + '<span>保存</span></button>';
-    h += '<button type="button" class="ik-tool ik-tool-act ik-tool-exit" data-ik-act="exit" aria-label="退出">'
-      + iconSVG('close') + '<span>退出</span></button>';
-    h += '</div>';
-
-    h += '</div>';  /* ik-body */
-
-    if (barWasFolded !== state.barFolded) h = h.replace(' class="ik-bar polished"', ' class="ik-bar polished ik-folded"');
-    bar.innerHTML = h;
-    // Keep the brush selector in the body, not in the old OCR-only font row.
-    var picker = document.createElement('div');
-    picker.className = 'ik-beauty-controls';
-    picker.setAttribute('aria-label', '手写美化选项');
-    ['ballpoint','fountain','pencil'].forEach(function (brush) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'ik-beauty-option' + (state.beauty.brush === brush ? ' on' : '');
-      button.textContent = CETInkBeauty.styles[brush].name;
-      button.addEventListener('click', function () {
-        state.beauty.brush = brush;
-        saveCfg();
-        Array.prototype.forEach.call(picker.querySelectorAll('.ik-beauty-option'), function (b) {
-          b.classList.toggle('on', b === button);
-        });
-      });
-      picker.appendChild(button);
-    });
-    var letters = picker.appendChild(document.createElement('select'));
-    letters.className = 'ik-ink-font';
-    letters.setAttribute('aria-label', '英文墨迹形状');
-    [['none','随笔形状'],['cedarville-cursive','Cedarville 连笔'],['reenie-beanie','Reenie 轻笔']]
-      .forEach(function (entry) {
-        var option = document.createElement('option');
-        option.value = entry[0]; option.textContent = entry[1];
-        letters.appendChild(option);
-      });
-    letters.value = state.beauty.font;
-    letters.addEventListener('change', function () {
-      state.beauty.font = letters.value;
-      state.strokes.forEach(function (s) { if (s.english) s.font = letters.value; });
-      saveCfg(); redraw(); saveStrokes();
-    });
-    var tools = bar.querySelector('.ik-tools');
-    if (tools) tools.before(picker);
-    picker.hidden = state.tool !== 'text';
-
-    /* 恢复折叠 / 位置 */
-    applyBarState(bar);
-    bindBar();
-    applyReaderUI();
+  function buildBar(){
+    var box=ensureContainer(),bar=box.bar;if(!bar)return;
+    bar.classList.add('polished');bar.removeAttribute('data-studio');bar.setAttribute('data-ik-tool','');
+    var h='<div class="ik-head"><span class="ik-grip" title="拖动移动">⠿</span><span class="ik-title">页面批注</span></div><div class="ik-body"><div class="ik-top"><div class="ik-colors">';
+    COLORS.forEach(function(c){h+='<button type="button" class="ik-color'+(c===state.color?' on':'')+'" data-ik-color="'+c+'" style="--c:'+c+'" aria-label="颜色 '+c+'"></button>';});
+    h+='</div><div class="ik-sizes">';
+    [['细',0],['中',1],['粗',2]].forEach(function(sz){h+='<button type="button" class="ik-size'+(state.size===sz[1]?' on':'')+'" data-ik-size="'+sz[1]+'"><i style="width:'+(3+sz[1]*4)+'px;height:'+(3+sz[1]*4)+'px"></i><span>'+sz[0]+'</span></button>';});
+    h+='</div></div><div class="ik-pen-note">选好颜色和粗细，直接在页面上落笔。</div><div class="ik-tools"><button type="button" class="ik-tool ik-pen" aria-label="圆珠笔">'+iconSVG('pen')+'<span>圆珠笔</span></button></div></div>';
+    bar.innerHTML=h;applyBarState(bar);bindBar();
   }
-
-  function iconSVG(key) {
-    var s = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">';
-    if (key === 'pen') return s + '<path d="M4 20l1.5-4.5 9.5-9.5a2.1 2.1 0 0 1 3 3L8.5 18.5 4 20z"/><path d="M13.5 5.5l3 3"/><circle cx="6.2" cy="17.8" r="1"/></svg>';
-    if (key === 'pencil') return s + '<path d="M4 20l2-6 9-9 4 4-9 9-6 2z"/><path d="M15 5l4 4"/><path d="M4 20l2.5-.6"/></svg>';
-    if (key === 'hiliter') return s + '<path d="M6 15l6-6 5 5-6 6H6v-5z"/><path d="M12 9l3-3a2 2 0 0 1 3 3l-3 3"/><path d="M3 21h10"/></svg>';
-    if (key === 'marker') return s + '<rect x="7" y="3" width="7" height="8" rx="1.4"/><path d="M8.5 11v4l2 2 2-2v-4"/><path d="M9 19h6"/></svg>';
-    if (key === 'eraser') return s + '<path d="M8 19l-4-4a2 2 0 0 1 0-2.8l7-7a2 2 0 0 1 2.8 0l4 4a2 2 0 0 1 0 2.8l-5 5H8z"/><path d="M10 8l6 6"/>' + '</svg>';
-    if (key === 'text') return s + '<path d="M5 5h14"/><path d="M12 5v14"/><path d="M9 19h6"/>' + '</svg>';
-    if (key === 'undo') return s + '<path d="M4 9h9a5 5 0 0 1 0 10h-3"/><path d="M8 5L4 9l4 4"/></svg>';
-    if (key === 'wipe') return s + '<path d="M3 8h18"/><path d="M6 8l1 11a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-11"/><path d="M9 8V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v3"/><path d="M10 12l4 4"/><path d="M14 12l-4 4"/></svg>';
-    if (key === 'save') return s + '<path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
-    if (key === 'close') return s + '<path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>';
-    return s + '</svg>';
+  function iconSVG(key){var s='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">';if(key==='pen')return s+'<path d="M4 20l1.5-4.5 9.5-9.5a2.1 2.1 0 0 1 3 3L8.5 18.5 4 20z"/><path d="M13.5 5.5l3 3"/><circle cx="6.2" cy="17.8" r="1"/></svg>';return s+'</svg>';}
+  function applyBarState(bar){
+    bar=document.getElementById('inkBar');if(!bar)return;
+    bar.classList.remove('ik-folded');
+    if(state.barPos&&Number.isFinite(state.barPos.x)&&Number.isFinite(state.barPos.y)){bar.style.left=state.barPos.x+'px';bar.style.top=state.barPos.y+'px';bar.style.right='auto';bar.style.bottom='auto';bar.style.transform='none';}
   }
-
-  /** 应用折叠状态与位置 */
-  function applyBarState(bar) {
-    bar = bar || document.getElementById('inkBar');
-    if (!bar) return;
-    bar.classList.toggle('ik-folded', !!state.barFolded);
-    var head = bar.querySelector('.ik-head');
-    var fold = bar.querySelector('.ik-fold');
-    if (fold) fold.textContent = state.barFolded ? '＋' : '－';
-    if (state.barPos && typeof state.barPos.x === 'number') {
-      bar.style.left = state.barPos.x + 'px';
-      bar.style.top = state.barPos.y + 'px';
-      bar.style.right = 'auto';
-      bar.style.bottom = 'auto';
-      bar.style.transform = 'none';
-    }
-  }
-
-  /** 让工具栏回到默认位置 */
   function resetBarPos() {
     state.barPos = null;
     var bar = document.getElementById('inkBar');
@@ -1848,180 +1679,26 @@
 
   }
 
-  function bindBar() {
-    var bar = document.getElementById('inkBar');
-    if (!bar) return;
-
-    // bar 元素本身始终是同一个（只换 innerHTML），
-    // 所以 click 监听只绑一次，否则会叠加导致一次点击执行多次。
-    if (bar.__clickBound) {
-      // 已绑过：只重新绑「下拉」和「文件输入」这类 innerHTML 重建后失效的控件
-      bindBarControls(bar);
-      return;
+  function bindBar(){
+    var bar=document.getElementById('inkBar');if(!bar)return;
+    if(!bar.__penBound){
+      bar.__penBound=true;
+      bar.addEventListener('click',function(e){
+        var t=e.target.closest('button');if(!t)return;e.preventDefault();e.stopPropagation();
+        if(t.classList.contains('ik-fold')){state.pen=state.pen==='pen'?'mini':'pen';}
+        else if(t.classList.contains('ik-mini')){state.pen='pen';}
+        else if(t.classList.contains('ik-pen')){state.pen='mini';}
+        else if(t.hasAttribute('data-ik-color')){state.color=t.getAttribute('data-ik-color');}
+        else if(t.hasAttribute('data-ik-size')){state.size=Number(t.getAttribute('data-ik-size'));}
+        else return;
+        if(state.tool!=='pen'&&state.tool!=='mini')state.tool='pen';saveCfg();redraw();buildBar();
+      });
+      var drag=null;
+      bar.addEventListener('pointerdown',function(e){if(e.target.closest('button'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:bar.getBoundingClientRect().left,top:bar.getBoundingClientRect().top};try{bar.setPointerCapture(e.pointerId);}catch(ignore){}e.preventDefault();});
+      bar.addEventListener('pointermove',function(e){if(!drag||drag.id!==e.pointerId)return;e.preventDefault();var r=bar.getBoundingClientRect();state.barPos={x:Math.max(4,Math.min(innerWidth-r.width-4,drag.left+e.clientX-drag.x)),y:Math.max(4,Math.min(innerHeight-r.height-4,drag.top+e.clientY-drag.y))};applyBarState(bar);});
+      var done=function(){if(drag){drag=null;saveCfg();}};bar.addEventListener('pointerup',done);bar.addEventListener('pointercancel',done);
     }
-    bar.__clickBound = true;
-
-    // 首次也要绑控件
-    bindBarControls(bar);
-
-
-    bar.addEventListener('click', function (e) {
-      var t = e.target.closest ? e.target.closest('button') : null;
-      if (!t) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      // 触发字体文件选择
-      if (t.getAttribute('data-ik-act2') === 'importFont') {
-        var fi = bar.querySelector('#ikFontFile');
-        if (fi) fi.click();
-        return;
-      }
-
-      // 删除当前导入字体
-      if (t.getAttribute('data-ik-act2') === 'delFont') {
-        var reading = state.tool === 'text' && state.handwriting;
-        var rfont = reading ? readingFontFor(reader.ref || state.textFont) : null;
-        var key = reading ? rfont.id : state.fontFamily;
-        if (reading ? !rfont.custom : key.indexOf('uf:') !== 0) return;
-        var fam = reading ? rfont.family : key.slice(3);
-        var hit = CustomFonts.all().filter(function (u) { return u.family === fam; })[0];
-        if (!hit) return;
-        if (!window.confirm('删除字体「' + hit.name + '」？已写过的文字仍会保留。')) return;
-        CustomFonts.removeFont(hit.id).then(function () {
-          if (reading) {
-            state.textFont = 'system'; state.fontFamily = 'system';
-            Object.keys(readingFonts).forEach(function (id) { if (readingFonts[id].family === fam) { delete readingFonts[id]; if (reader.ref === id) reader.ref = 'system'; } });
-            saveReading({ font: readingFonts });
-          } else state.fontFamily = 'system';
-          saveCfg();
-          buildBar();
-          var fp = document.getElementById('inkFontPanel');
-          if (fp) fp.hidden = (state.tool !== 'text');
-          redraw();
-          toast('已删除字体');
-        });
-        return;
-      }
-
-      // 粗体 / 斜体 / 下划线
-      var fmt = t.getAttribute('data-ik-fmt');
-      if (fmt) {
-        if (state.tool === 'text' && state.handwriting) {
-          var current = readingFontFor(reader.ref || state.textFont);
-          if (current.custom) {
-            state[fmt] = !state[fmt];
-            var nextVariant = current.family + '.' + ((state.bold ? 'b' : '0') + (state.italic ? 'i' : '0'));
-            if (!readingFonts[nextVariant] && findReadingFace(current.id)) { registerReadingFonts(findReadingFace(current.id), state.bold, state.italic); }
-            state.textFont = nextVariant; saveCfg(); selectTextFont(nextVariant); buildBar(); return;
-          }
-        }
-        state[fmt] = !state[fmt];
-        t.classList.toggle('on', state[fmt]);
-        saveCfg();
-        if (state.tool === 'text') selectTextFont(state.textFont); else applyStyleToEditing();
-        return;
-      }
-      if (t.hasAttribute('data-ik-hand')) {
-        setReaderMode(!state.handwriting); buildBar(); return;
-      }
-
-      var c = t.getAttribute('data-ik-color');
-      if (c) {
-        state.color = c; saveCfg();
-        Array.prototype.forEach.call(bar.querySelectorAll('.ik-color'), function (b) {
-          b.classList.toggle('on', b.getAttribute('data-ik-color') === c);
-        });
-        return;
-      }
-      var sz = t.getAttribute('data-ik-size');
-      if (sz !== null) {
-        state.size = Number(sz); saveCfg();
-        Array.prototype.forEach.call(bar.querySelectorAll('.ik-size'), function (b) {
-          b.classList.toggle('on', b.getAttribute('data-ik-size') === sz);
-        });
-        return;
-      }
-      var tl = t.getAttribute('data-ik-tool');
-      if (tl) {
-        if (state.tool === 'text' && state.handwriting && reader.target) finishWriting(true);
-        state.tool = tl; saveCfg();
-        Array.prototype.forEach.call(bar.querySelectorAll('.ik-tool'), function (b) {
-          b.classList.toggle('on', b.getAttribute('data-ik-tool') === tl);
-        });
-        var title = bar.querySelector('.ik-title');
-        if (title) title.textContent = '手写美化';
-        setReader(true);
-        if (tl !== 'text') closeEditor();
-        return;
-      }
-      var act = t.getAttribute('data-ik-act');
-      if (act === 'beautyPolish') {
-        state.tool='pen';state.drawing=false;state.dragText=null;
-        saveCfg();buildBar();redraw();toast('已应用手写美化');
-        return;
-      }
-      if (act === 'wipe') {
-        // 清屏：立刻清掉整页，不弹确认；保留一份以便撤销
-        if (!state.strokes.length) {
-          toast('当前没有内容');
-          return;
-        }
-        if (reader.timer) clearTimeout(reader.timer);
-        reader.timer = null; recognitionSeq++; reader.job = 0; reader.down = false;
-        reader.record = null; reader.pending = null;
-        if (reader.timer) clearTimeout(reader.timer);
-        reader.timer = null; recognitionSeq++; reader.job = 0; reader.record = null; reader.pending = null;
-        state.wipeBackup = state.strokes.slice();
-        state.strokes = [];
-        reader.strokes = []; reader.target = null; saveReading({ state: {} });
-        redraw();
-        saveStrokes();
-        toast('已清屏（可点撤销恢复）');
-      } else if (act === 'undo') {
-        // 清屏后的撤销 = 恢复内容
-        if (!state.strokes.length && state.wipeBackup && state.wipeBackup.length) {
-          state.strokes = state.wipeBackup;
-          state.wipeBackup = null;
-          redraw();
-          saveStrokes();
-          toast('已恢复');
-          return;
-        }
-        if (state.strokes.length) {
-          if (reader.timer) clearTimeout(reader.timer);
-          reader.timer = null; recognitionSeq++; reader.job = 0; reader.down = false;
-          while (state.strokes.length) {
-            var last = state.strokes.pop();
-            if (last.type === 'text') { state.strokes.pop(); break; }
-            if (isIndexKey(last)) { last = state.strokes.pop(); if (last && last.type === 'text') { state.strokes.pop(); break; } }
-            if (!last || last.type === 'inkhand' || last.type === 'beauty') break;
-          }
-          reader.strokes = []; reader.target = null; reader.record = null; reader.pending = null;
-          redraw();
-          saveStrokes();
-        } else {
-          toast('没有可撤销的笔画');
-        }
-      } else if (act === 'clear') {
-        if (!state.strokes.length) return;
-        if (window.confirm('清空本页所有批注？')) {
-          if (reader.timer) clearTimeout(reader.timer);
-          recognitionSeq++; reader.job = 0; reader.record = null; reader.pending = null; reader.target = null;
-          state.strokes = [];
-          state.wipeBackup = null; saveReading({state:{}});
-          redraw();
-          saveStrokes();
-        }
-      } else if (act === 'save') {
-        saveImage();
-      } else if (act === 'exit') {
-        toggle(false);
-      }
-    });
   }
-
-  /** 导出当前页面 + 批注为图片 */
   function saveImage() {
     try {
       var cv = state.canvas;
@@ -2037,34 +1714,6 @@
 
   /* ---------------- 开关 ---------------- */
 
-  function paintStudioBar(bar){
-    if(bar.__studio)return;
-    bar.__studio=true;
-    bar.removeAttribute('data-ik-tool');bar.setAttribute('data-studio','1');
-    bar.innerHTML='';
-    var ui=document.createElement('div');ui.className='ik-studio';
-    var nib=document.createElement('div');nib.className='ik-font';nib.setAttribute('role','group');nib.setAttribute('aria-label','手写笔触');
-    [['ballpoint','自然软笔'],['fountain','提按毛笔'],['pencil','铅笔']].forEach(function(v){var btn=document.createElement('button');btn.type='button';btn.className='ik-fmt ik-nib';btn.textContent=v[1];btn.setAttribute('data-nib',v[0]);btn.onclick=function(e){e.stopPropagation();state.tool='custom';state.beauty.brush=v[0];saveCfg();redraw();syncStudioBar();};nib.appendChild(btn);});ui.appendChild(nib);
-    var tools=document.createElement('div');tools.className='ik-tools';tools.setAttribute('role','group');tools.setAttribute('aria-label','批注工具');
-    function add(key,label,path,act){var btn=document.createElement('button');btn.type='button';btn.className='ik-tool';btn.setAttribute('data-studio-tool',key);btn.setAttribute('aria-label',label);var svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.innerHTML=path;btn.appendChild(svg);btn.appendChild(document.createTextNode(label));btn.onclick=function(e){e.stopPropagation();if(act){if(act==='wipe'){state.wipeBackup=state.strokes.slice();state.strokes=[];saveStrokes();}else if(act==='undo'){if(state.strokes.length){state.strokes.pop();state.wipeBackup=null;saveStrokes();}}else if(act==='save'){saveImage();}else if(act==='reset'){bar.style.left='';bar.style.top='';bar.style.right='';bar.style.bottom='';bar.style.transform='';}else if(act==='exit'){toggle(false);}return;}state.tool=key;saveCfg();redraw();syncStudioBar();};tools.appendChild(btn);}
-    add('pen','圆珠笔','<path d="M4 20l2-6 9-9 4 4-9 9-6 2zM14 6l4 4"/>');
-    add('custom','文字','<path d="M5 5h14M12 5v14M9 19h6"/>');
-    add('reset','移动','<path d="M8 12h10M13 7l5 5-5 5M7 4v16"/>','reset');
-    add('undo','撤销','<path d="M4 9h9a5 5 0 0 1 0 10h-3M8 5L4 9l4 4"/>','undo');
-    add('wipe','清屏','<path d="M3 8h18L7 19H3l-2-2 11-11 4 4M10 12l4 4"/>','wipe');
-    add('save','保存','<path d="M12 3v11M8 10l4 4 4-4M5 19h14"/>','save');
-    add('exit','退出','<path d="M6 6l12 12M18 6L6 18"/>','exit');
-    ui.appendChild(tools);bar.appendChild(ui);
-    var drag=null;bar.addEventListener('pointerdown',function(e){if(state.tool==='pen'||e.target.closest('button'))return;var r=bar.getBoundingClientRect();drag={id:e.pointerId,x:r.left,y:r.top,sx:e.clientX,sy:e.clientY};try{bar.setPointerCapture(e.pointerId);}catch(ignored){}e.preventDefault();});
-    bar.addEventListener('pointermove',function(e){if(!drag||drag.id!==e.pointerId)return;var r=bar.getBoundingClientRect();bar.style.left=Math.max(4,Math.min(innerWidth-r.width-4,drag.x+e.clientX-drag.sx))+'px';bar.style.top=Math.max(4,Math.min(innerHeight-r.height-4,drag.y+e.clientY-drag.sy))+'px';bar.style.right='auto';bar.style.bottom='auto';bar.style.transform='none';});
-    function end(e){if(drag&&drag.id===e.pointerId)drag=null;}bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
-  }
-  function syncStudioBar(){
-    var bar=document.getElementById('inkBar');if(!bar||!bar.__studio)return;
-    Array.prototype.forEach.call(bar.querySelectorAll('[data-studio-tool]'),function(b){var on=b.getAttribute('data-studio-tool')===state.tool;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});
-    var nib=bar.querySelector('.ik-font');if(nib)nib.hidden=state.tool!=='custom';
-    Array.prototype.forEach.call(bar.querySelectorAll('[data-nib]'),function(b){var on=b.getAttribute('data-nib')===state.beauty.brush;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
-  }
   function toggle(force) {
     var box = ensureContainer();
     var layer = box.layer;
@@ -2089,8 +1738,9 @@
       redraw();
       bindCanvasEvents();
 
-      bar.classList.remove('ik-folded');paintStudioBar(bar);syncStudioBar();
+      buildBar();
 
+      state.pen='pen';state.tool='pen';buildBar();bar.hidden=false;bar.classList.remove('ik-folded');
       toast('批注模式：用笔或手指在页面上书写');
     } else {
       layer.hidden = true;
@@ -2189,142 +1839,24 @@
     }
   }
 
-  function bindCanvasEvents() {
-    var cv = state.canvas;
-    if (!cv || cv.__bound) return;
-    cv.__bound = true;
-    cv.style.cursor = 'crosshair';
-
-    // Pointer Events 一套搞定鼠标/触摸/触控笔
-    cv.addEventListener('pointerdown', function (e) {
-      if (!state.on) return;
-
-      // 点在按钮/链接/输入框上 → 不画，直接把点击转交给它
-      var under = elementUnderCanvas(e.clientX, e.clientY);
-      if (isPassable(under)) {
-        // 阻止画布继续处理，并手动派发一次点击给下面的控件
-        e.preventDefault();
-        e.stopPropagation();
-        forwardClick(under, e);
-        return;
-      }
-
-      e.preventDefault();
-      var cp = canvasPos(e);
-      if (false) {
-        reader.inkAt = Date.now();
-        cv.setPointerCapture(e.pointerId);
-        var startResult = startReader(e);
-        if (!reader.down) reader.error = true;
-        return;
-      }
-
-      if (state.tool === 'custom') { cv.setPointerCapture(e.pointerId); startStroke(e); return; }
-
-      // 其他工具时，点到文字块 → 拖动它
-      var ht = hitText(cp[0], cp[1]);
-      if (ht && state.tool !== 'eraser') {
-        state.dragText = { t: ht, dx: cp[0] - ht.x, dy: cp[1] - ht.y };
-        cv.setPointerCapture(e.pointerId);
-        return;
-      }
-
-      cv.setPointerCapture(e.pointerId);
-      startStroke(e);
-    });
-    cv.addEventListener('pointermove', function (e) {
-      if (state.drawing && state.lastInk && state.lastInk.type==='beauty' && e.pointerId===state.lastInk.pointer) {
-        e.preventDefault();moveStroke(e);return;
-      }
-      if (false) {
-        e.preventDefault(); moveReader(e); return;
-      }
-      // 拖动文字块
-      if (state.dragText) {
-        e.preventDefault();
-        var cp = canvasPos(e);
-        var dt = state.dragText;
-        dt.t.x = cp[0] - dt.dx;
-        dt.t.y = cp[1] - dt.dy;
-        redraw();
-        return;
-      }
-      if (!state.drawing) return;
-      e.preventDefault();
-      moveStroke(e);
-    });
-    cv.addEventListener('pointerup', function (e) {
-      e.preventDefault();
-      if (state.tool === 'text' && state.handwriting && reader.down && state.lastInk) { commitReader(); return; }
-      if (state.dragText) {
-        state.dragText = null;
-        saveStrokes();
-        return;
-      }
-      endStroke();
-    });
-    cv.addEventListener('pointercancel', function () { if (reader.down) cancelReader(); endStroke(); });
-    cv.addEventListener('pointerleave', function () { if (reader.down) commitReader(); else endStroke(); });
-
-    // 双击文字块 → 编辑
-    cv.addEventListener('dblclick', function (e) {
-      if (!state.on) return;
-      var cp = canvasPos(e);
-      var ht = hitText(cp[0], cp[1]);
-      if (ht) { e.preventDefault(); openEditor(ht); }
-    });
-
-    // 阻止默认滚动/缩放干扰书写
-    cv.addEventListener('touchstart', function (e) {
-      if (!state.on) return;
-      var t = e.touches && e.touches[0];
-      if (t) {
-        var under2 = elementUnderCanvas(t.clientX, t.clientY);
-        if (isPassable(under2)) return;   // 放行
-      }
-      e.preventDefault();
-    }, { passive: false });
-    cv.addEventListener('touchmove', function (e) {
-      if (!state.on) return;
-      var t = e.touches && e.touches[0];
-      if (t) {
-        var under3 = elementUnderCanvas(t.clientX, t.clientY);
-        if (isPassable(under3)) return;
-      }
-      e.preventDefault();
-    }, { passive: false });
+  function bindCanvasEvents(){
+    var cv=state.canvas;if(!cv||cv.__bound)return;cv.__bound=true;cv.style.cursor='crosshair';
+    cv.addEventListener('pointerdown',function(e){if(!state.on||state.tool!=='pen')return;var under=elementUnderCanvas(e.clientX,e.clientY);if(isPassable(under)){e.preventDefault();e.stopPropagation();forwardClick(under,e);return;}e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(ignore){}startStroke(e);});
+    cv.addEventListener('pointermove',function(e){if(!state.drawing||!state.lastInk||e.pointerId!==state.lastInk.pointer)return;e.preventDefault();moveStroke(e);});
+    cv.addEventListener('pointerup',function(e){if(state.drawing){e.preventDefault();endStroke();}});
+    cv.addEventListener('pointercancel',function(){if(state.drawing)endStroke();});
+    cv.addEventListener('touchstart',function(e){if(!state.on)return;var t=e.touches&&e.touches[0];if(t&&isPassable(elementUnderCanvas(t.clientX,t.clientY)))return;if(state.tool==='pen')e.preventDefault();},{passive:false});
+    cv.addEventListener('touchmove',function(e){if(!state.on)return;var t=e.touches&&e.touches[0];if(t&&isPassable(elementUnderCanvas(t.clientX,t.clientY)))return;if(state.tool==='pen')e.preventDefault();},{passive:false});
   }
-
-  // 窗口尺寸变化时重算画布
-  window.addEventListener('resize', function () {
-    if (state.on) resize();
-  });
-
-  // 内容高度变化（展开原文 / 切题 / 加载题库）时重算画布
-  if (window.ResizeObserver) {
-    var ro = new ResizeObserver(function () {
-      if (state.on) resize();
-    });
-    window.addEventListener('DOMContentLoaded', function () {
-      try { ro.observe(document.body); } catch (e) { }
-    });
-  }
-
-  // 全局 API
   window.CETInk = {
     toggle: toggle,
-    isOn: function () { return state.on; },
-    clear: function () { state.strokes = []; redraw(); saveStrokes(); },
+    isOn: function(){ return state.on; },
+    clear: function(){ state.strokes=[];redraw();saveStrokes(); },
     setScene: switchScene,
-    fonts: function () { return CustomFonts.all(); },
-    refreshFonts: function () {
-      buildBar();
-      var fp = document.getElementById('ikFontPanel');
-      if (fp) fp.hidden = (state.tool !== 'text');
-    }
+    fonts: function(){ return CustomFonts.all(); },
+    refreshFonts: function(){ buildBar(); }
   };
-  window.CETCustomFonts = CustomFonts;
-
+  window.CETCustomFonts=CustomFonts;
   function toast(msg) {
     var t = document.getElementById('toast');
     if (!t) {
