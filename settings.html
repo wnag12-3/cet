@@ -145,12 +145,12 @@
 
     <div class="set-toggle" id="autoNextBox">
       <div>
-        <div class="set-toggle-t">答完自动进入下一题</div>
-        <div class="set-toggle-d">练习 / 专项 / 错题重练里，答对停 0.8 秒、答错停 1.6 秒后自动切题；鼠标移到解析卡上或按任意键可以停下细看。模考与解析模式不受影响。</div>
+        <div class="set-toggle-t">提交后自动进入下一题</div>
+        <div class="set-toggle-d">练习 / 专项 / 错题重练里，选择题提交判定后自动切到下一题（答对停 0.8 秒、答错停 1.6 秒）；鼠标移到解析卡上或按任意键可以停下细看。默认关闭，方便先看解析；模考与解析模式不受影响。</div>
       </div>
-      <button type="button" class="switch" id="swAutoNext" aria-label="答完自动进入下一题" role="switch" aria-checked="true"></button>
+      <button type="button" class="switch" id="swAutoNext" aria-label="提交后自动进入下一题" role="switch" aria-checked="false"></button>
     </div>
-    <p class="set-hint" style="margin-top:12px">键盘快捷键：<b>A–D</b> 选答案，<b>← →</b> 切题，<b>Enter</b> 下一题（桌面端会在选项旁和翻页按钮上显示键帽提示）。</p>
+    <p class="set-hint" style="margin-top:12px">键盘快捷键：<b>A–D</b> 选答案，<b>Enter</b> 提交 / 下一题，<b>← →</b> 切题（桌面端会在选项旁和翻页按钮上显示键帽提示）。</p>
   </section>
 
   <section class="set-card">
@@ -501,23 +501,23 @@
   function read() {
     try {
       var o = JSON.parse(localStorage.getItem(KEY));
-      if (o && typeof o === 'object') return { autoNext: o.autoNext !== false };
+      if (o && typeof o === 'object') return { autoNextAfterSubmit: o.autoNextAfterSubmit === true };
     } catch (e) { }
-    return { autoNext: true };
+    return { autoNextAfterSubmit: false };
   }
   function write(p) {
     try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { }
   }
   function sync(p) {
-    sw.classList.toggle('on', p.autoNext);
-    sw.setAttribute('aria-checked', String(p.autoNext));
-    box.classList.toggle('on', p.autoNext);
+    sw.classList.toggle('on', p.autoNextAfterSubmit);
+    sw.setAttribute('aria-checked', String(p.autoNextAfterSubmit));
+    box.classList.toggle('on', p.autoNextAfterSubmit);
   }
   var prefs = read();
   sync(prefs);
   sw.addEventListener('click', function () {
     prefs = read();
-    prefs.autoNext = !prefs.autoNext;
+    prefs.autoNextAfterSubmit = !prefs.autoNextAfterSubmit;
     write(prefs);
     sync(prefs);
   });
