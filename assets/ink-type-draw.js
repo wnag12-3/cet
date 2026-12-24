@@ -31,8 +31,8 @@
   if(!m||!m.glyphs||!m.glyphs.length)return false;var x=0,y=m.size*1.24,before=g.getImageData(0,0,g.canvas.width,g.canvas.height).data;
   for(var i=0;i<m.glyphs.length;i++){
    var s=m.glyphs[i],b=m.advances[i];if(s.char==='\n'){g.fillRect(x,y-m.size*.3,Math.max(1,m.size*.09),Math.max(1,m.size*.09));x+=b;continue;}
-   if(s.path){g.save();g.translate(x,y);g.fillStyle=g.fillStyle||'#292621';var shape=new Path2D(s.path);g.fill(shape,'nonzero');g.restore();}
-   else{g.fillStyle=g.fillStyle||'#292621';g.fillText(s.char,x,y-m.size*.27);}
+   if(s.path){g.save();g.translate(x,y);var painted=g.fillStyle;g.fill(new Path2D(s.path),'nonzero');g.fillStyle=painted;g.restore();}
+   else{var painted=g.fillStyle;g.fillText(s.char,x,y-m.size*.27);g.fillStyle=painted;}
    x+=b;
   }
   var after=g.getImageData(0,0,g.canvas.width,g.canvas.height).data,changed=false;for(var i=0;i<before.length;i++){if(before[i]!==after[i]){changed=true;break;}}
