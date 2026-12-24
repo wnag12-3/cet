@@ -1,6 +1,14 @@
 /* 原 HanScribe 手写板负责采集与候选，本适配层只负责成字、来源标记与保存。 */
 import HanScribe from './ink-recognizer/hanscribe-core.js';
 const host = document.getElementById('handwriting-slot');
+const embedded = new URLSearchParams(location.search).has('embedded');
+if(embedded){
+  document.getElementById('answer-font').value='main';
+  const heading=document.querySelector('header h1'),intro=document.querySelector('header p'),nav=document.querySelector('nav');
+  if(heading)heading.textContent='手写成字';
+  if(intro)intro.textContent='直接在画布上写，待候选出现后点选。左侧保留原笔迹，右侧是成字。';
+  if(nav)nav.hidden=true;
+}
 if (host) {
   const $ = selector => host.querySelector(selector);
   const buttons = $('#answer-controls');
@@ -9,6 +17,7 @@ if (host) {
   const sheet = $('#answer-sheet');
   const assetBase = new URL('ink-recognizer/hz.hzmodel', import.meta.url).href;
   const storageKey = 'cet_hand_trial_v1';
+  let requestResolve = null;
   let pad = null, latest = [], saved = ['',[]], font = 'kai', word = '', art = null;
   let disposed = false;
   const label = {kai:'字体对照', main:'原美人字', supplement:'补字对照', draft:'试排对照'};
@@ -16,10 +25,16 @@ if (host) {
   function status(){buttons.hidden=!latest.length; }
   function clearAnswers(){choices.replaceChildren();latest=[];status();}
   function remember(text,extra){
+    if(embedded){
+      if(text)latest=[];
+      const shaped=word?CETFontDraft.prepare(word,font,104):null;
+      const payload={text,font:word?(shaped?.style||font):font,missing:shaped?shaped.glyphs.filter(g=>!g.source).length:0};
+      window.parent.postMessage({source:'cet-handwriting-trial',type:word?'commit':'cancel',payload},location.origin);return;
+    }
     try{localStorage.setItem(storageKey,JSON.stringify({version:1,text,ink:saved[1],font,style:extra||{}}));}catch(e){console.warn('此浏览器不允许本机保存试验状态');}
   }
   function exportPNG(){
-    if(!word){say('先识别并选一个字，再导出图片。',true);return;}
+    if(!word||latest.length){say('先识别并点选正确汉字，再导出图片。',true);return;}
     if(!sheet||!art||!sheet.width){say('本地字体尚未加载，原笔迹保留。',true);return;}
     const labelText=$('#answer-meta').textContent.replace('原美人字（缺字后备）','原美人字');
     $('#answer-meta').textContent=labelText;
@@ -61,17 +76,17 @@ if (host) {
     chosen(char);
   }
   function undo(){
-    if(!pad)return;clearAnswers();pad.undo();
+    if(!pad||requestResolve)return;clearAnswers();pad.undo();if(embedded)remember('');
     const lines=pad.getStrokes().map(x=>x.map(p=>p.slice()));saved=['',lines];word='';remember('',{draft:true});draw('',lines);say(lines.length?'已撤回最后一笔，原笔迹保留。':'笔迹已撤回，可以重新写。');
   }
   function clearAll(){
-    clearAnswers();if(pad)pad.clear();saved=['',[]];word='';draw('',[]);remember('');say('已清空本机画布。');
+    if(requestResolve)return;clearAnswers();if(pad)pad.clear();saved=['',[]];word='';draw('',[]);remember('');say(embedded?'已清空本次候选，未改动已有批注。':'已清空本机画布。');
   }
   function dispose(){clearAnswers();if(pad){try{pad.destroy();}catch(e){}pad=null;}}
   function paintUnsaved(){if(saved[1].length)draw('',saved[1]);}
   window.addEventListener('pagehide',dispose);
   async function start(){
-    let recovery=null;try{recovery=JSON.parse(localStorage.getItem(storageKey)||'null');}catch(e){}
+    let recovery=null;if(!embedded)try{recovery=JSON.parse(localStorage.getItem(storageKey)||'null');}catch(e){}
     if(recovery&&recovery.version===1){font=recovery.font||font;word=recovery.text||'';saved=['',recovery.ink||[]];}
     if(!window.CETFontDraft)throw Error('本地字体渲染未加载');
     try{await window.CETFontDraft.ready;}catch(e){}
@@ -86,12 +101,17 @@ if (host) {
     const c=$('#answer-native-pad canvas');
     if(disposed){pad.destroy();pad=null;return;}
     if(c)c.setAttribute('aria-label','手写画布：直接书写，抬笔后返回候选');
+    if(embedded&&!$('#answer-close')){
+      if(c)c.addEventListener('pointerdown',()=>{if(!word&&!latest.length){word='';remember('');}});
+      document.querySelector('details p').textContent='识别可能出错，请点选正确候选。缺字用后备字体并注明，不视为原字库已有。模型不可用时不会写入批注。';
+      const oldClose=$('#answer-close');if(oldClose)oldClose.hidden=true;const exportBar=host.querySelector('.export-actions');if(exportBar)exportBar.querySelector('[data-answer="png"]').hidden=true;host.style.maxHeight='calc(100vh - 24px)';host.style.overflowY='auto';host.style.overflowX='hidden';const back=document.createElement('button');back.type='button';back.id='answer-close';back.textContent='返回批注';back.onclick=()=>window.parent.postMessage({source:'cet-handwriting-trial',type:'close'},location.origin);host.querySelector('.appline').appendChild(back);
+    }
     draw(word,saved[1]);if(word)say('已恢复上次成字及原笔迹。可直接改显示字体；继续写会先保留此字供对照，请重新选择后再保存。');
     else say('直接写一个字。可连写多笔；停顿后给出候选，不用输入框。');
   }
-  $('#answer-font').onchange=function(){font=this.value;draw(word,saved[1]);if(word)remember(word);};
+  if(!embedded)$('#answer-font').onchange=function(){font=this.value;draw(word,saved[1]);if(word)remember(word);};
   $('[data-answer="undo"]').onclick=undo; $('[data-answer="clear"]').onclick=clearAll; $('[data-answer="png"]').onclick=exportPNG;
   window.CETScribeTrial={choose:prefer,undo,clear:clearAll,export:exportPNG,chars:()=>latest.map(x=>x.char),state:()=>{const shaped=word?CETFontDraft.prepare(word,font,104):null;return {active:!!pad,word,font,ink:saved[1],draft:!CETFontDraft.state().main,missing:shaped?shaped.glyphs.filter(g=>!g.source).length:0,sources:shaped?shaped.glyphs.map(g=>g.source):[]};}};
-  $('#answer-close').onclick=()=>{dispose();host.hidden=true;};
+  if(!embedded)$('#answer-close').onclick=()=>{dispose();host.hidden=true;};
   start().catch(e=>{if(disposed)return;console.warn('手写试验未能启动',e);say('本机试验未能启动：'+e.message+'。未写入正式页批注。',true);buttons.hidden=true;});
 }

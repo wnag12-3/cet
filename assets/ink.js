@@ -125,7 +125,7 @@
   function writeDoc(doc) {
     if (!doc) return;
     var p = parsedIndex(doc);
-    return { key: doc.key, id: doc.id, x: Number(p.x) || 0, y: Number(p.y) || 0,
+    if(doc.handwrite)return {key:doc.key,id:doc.id,x:Number(doc.x)||0,y:Number(doc.y)||0,size:Number(doc.size)||64,font:doc.font,color:doc.color,handwrite:true,glyphs:doc.glyphs}; return { key: doc.key, id: doc.id, x: Number(p.x) || 0, y: Number(p.y) || 0,
       size: Number(p.size) || 64, cell: Number(p.cell) || 5, cols: p.cols };
   }
   function writeKey(d) {
@@ -931,38 +931,22 @@
   }
 
   /** 在 canvas 上绘制一个文字块 */
+  /* 手写成字：字库路径及来源随批注保存。只有确认选择后才入档。 */
   function drawText(t) {
     var ctx = state.ctx;
-    if (!ctx || !t.text) return;
+    if (!ctx || (!t.text&&!t.handwrite)) return;
+    if(t.handwrite){var cx=state.ctx,color=t.color||'#1d1d1f';cx.save();cx.fillStyle=color;var left=t.x+2;for(var j=0;j<t.glyphs.length;j++){var v=t.glyphs[j];if(!v||!v.path||v.path.length>=24000||!/^[MmLlHhVvCcSsQqTtAaZz0-9eE .,-]+$/.test(v.path))continue;cx.save();cx.translate(left,t.y+2+t.size);cx.globalCompositeOperation='source-over';cx.fill(new Path2D(v.path),'nonzero');cx.restore();left+=Number(v.advance)||t.size;}cx.restore();return;}
     if (t.font === 'user') { drawGlyphText(t); return; }
-    var lh = textLineHeight(t);
-    var lines = textLines(t);
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.font = textFont(t);
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = t.color;
-
+    var lh = textLineHeight(t), lines = textLines(t);
+    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.font = textFont(t); ctx.textBaseline = 'top'; ctx.fillStyle = t.color;
     for (var i = 0; i < lines.length; i++) {
-      var y = t.y + 2 + i * lh;
-      var x = t.x + 2;
+      var y = t.y + 2 + i * lh, x = t.x + 2;
       ctx.fillText(lines[i], x, y);
-
-      if (t.underline) {
-        var w = ctx.measureText(lines[i]).width;
-        ctx.beginPath();
-        ctx.lineWidth = Math.max(1, t.size / 16);
-        ctx.strokeStyle = t.color;
-        ctx.moveTo(x, Math.round(y + t.size * 1.06));
-        ctx.lineTo(x + w, Math.round(y + t.size * 1.06));
-        ctx.stroke();
-      }
+      if (t.underline) { var w = ctx.measureText(lines[i]).width; ctx.beginPath(); ctx.lineWidth = Math.max(1, t.size / 16); ctx.strokeStyle = t.color; ctx.moveTo(x, Math.round(y + t.size * 1.06)); ctx.lineTo(x + w, Math.round(y + t.size * 1.06)); ctx.stroke(); }
     }
     ctx.restore();
   }
-
   /** 命中测试：点是否落在某个文字块上 */
   function hitText(x, y) {
     for (var i = state.strokes.length - 1; i >= 0; i--) {
@@ -1208,8 +1192,7 @@
   }
 
   /** 重放所有笔画（半透明笔分组合成，保证涂多遍不加深） */
-  function redraw() {
-    var ctx = state.ctx;
+  function redraw() {     var ctx = state.ctx;
     if (!ctx) return;
     ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
 
@@ -1354,6 +1337,7 @@
 
   function startStroke(e) {
     if (!state.on) return;
+    if(state.tool==='custom'&&document.querySelector('#ikHandWriteOpen')){state.tool='pen';syncStudioBar();}
     var t = toolDef();
     state.drawing = true;
     state.last = pos(e);
@@ -2048,6 +2032,7 @@
     var tools=document.createElement('div');tools.className='ik-tools';tools.setAttribute('role','group');tools.setAttribute('aria-label','批注工具');
     function add(key,label,path,act){var btn=document.createElement('button');btn.type='button';btn.className='ik-tool';btn.setAttribute('data-studio-tool',key);btn.setAttribute('aria-label',label);var svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.innerHTML=path;btn.appendChild(svg);btn.appendChild(document.createTextNode(label));btn.onclick=function(e){e.stopPropagation();if(act){if(act==='wipe'){state.wipeBackup=state.strokes.slice();state.strokes=[];saveStrokes();}else if(act==='undo'){if(state.strokes.length){state.strokes.pop();state.wipeBackup=null;saveStrokes();}}else if(act==='save'){saveImage();}else if(act==='reset'){bar.style.left='';bar.style.top='';bar.style.right='';bar.style.bottom='';bar.style.transform='';}else if(act==='exit'){toggle(false);}return;}state.tool=key;saveCfg();redraw();syncStudioBar();};tools.appendChild(btn);}
     add('pen','圆珠笔','<path d="M4 20l2-6 9-9 4 4-9 9-6 2zM14 6l4 4"/>');
+    add('handwrite','手写成字','<path d="M5 5h14M12 5v14M9 19h6"/>');var hand=tools.lastElementChild;hand.id='ikHandWriteOpen';hand.onclick=function(){window.dispatchEvent(new CustomEvent('cet-ink-hand-open'));};
     add('custom','文字','<path d="M5 5h14M12 5v14M9 19h6"/>');
     add('reset','移动','<path d="M8 12h10M13 7l5 5-5 5M7 4v16"/>','reset');
     add('undo','撤销','<path d="M4 9h9a5 5 0 0 1 0 10h-3M8 5L4 9l4 4"/>','undo');
@@ -2311,8 +2296,15 @@
   }
 
   // 全局 API
+  function openHandwriteFrame(){if(!state.on)toggle(true);
+    var box=ensureContainer(),bar=box.bar;if(!box.layer)return;var old=document.querySelector('#ikHandWriteFrame');if(old)old.remove();var frame=document.createElement('iframe');frame.id='ikHandWriteFrame';frame.title='手写成字：书写并选择候选';frame.src='tools/ink-handwriting.html?embedded=1';frame.style.cssText='position:fixed;z-index:2147483640;left:50%;top:50%;transform:translate(-50%,-50%);width:min(780px,calc(100vw - 20px));height:min(760px,calc(100vh - 20px));border:0;border-radius:14px;background:#f1efe8;box-shadow:0 10px 60px #0008';document.body.appendChild(frame);
+    function close(){window.removeEventListener('message',receive);if(frame.isConnected)frame.remove();if(state.on)bindCanvasEvents();}
+    function receive(ev){if(ev.origin!==location.origin||ev.source!==frame.contentWindow||ev.data?.source!=='cet-handwriting-trial')return;if(ev.data.type==='close'){close();return;}if(ev.data.type!=='commit')return;var v=ev.data.payload;if(!v||typeof v.text!=='string'||!v.text||!state.on)return;if(!/^[\s\S]$/.test(v.text))return;state.strokes=state.strokes.filter(function(s){return s&&s.type!=='temp'});var index=state.strokes.length;var doc=window.CETInkWriting&&window.CETInkWriting.make(v.text,v.font,v.missing);if(!doc){if(typeof toast==='function')toast('字形资源未就绪，请等字库加载；未改动批注。');return;}var w=Math.min(state.canvas.width/state.dpr,780),h=Math.max(state.canvas.height/state.dpr,innerHeight);var size=Math.min(56,Math.max(32,((w-40)/Array.from(v.text).length)-10));var t={type:'text',id:'handwrite-'+Date.now(),text:v.text,handwrite:true,font:v.font||'main',missing:Number(v.missing)||0,glyphs:doc.glyphs,advance:doc.advances,color:state.color||'#1d1d1f',size,cell:state.size||1,x:Math.max(12,(w-doc.advances.reduce(function(a,b){return a+b},0))/2),y:Math.max(42,h/2-size)};state.strokes.push(t);saveStrokes();redraw();if(typeof toast==='function')toast('已把手写成字放入批注；字形来源见预览。');frame.remove();window.removeEventListener('message',receive);if(state.on)bindCanvasEvents();}
+    window.addEventListener('message',receive);
+  }
+  window.addEventListener('cet-ink-hand-open',openHandwriteFrame);
   window.CETInk = {
-    toggle: toggle,
+    openHandwrite:openHandwriteFrame,toggle: toggle,
     isOn: function () { return state.on; },
     clear: function () { state.strokes = []; redraw(); saveStrokes(); },
     setScene: switchScene,
