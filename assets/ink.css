@@ -1018,3 +1018,14 @@ body.ink-on .ink-canvas {
 .ik-beauty-option, .ik-ink-font { border: 1px solid rgba(255,255,255,.16); border-radius: 7px; padding: 4px 8px; color: #eee; background: #333; font: 11px/1.35 system-ui, sans-serif; cursor: pointer; }
 .ik-beauty-option.on { background: #eee; color: #222; }
 @media (max-width: 600px) { .ik-brush-ink-label { display: none; } .ik-brush-panel { flex-wrap: wrap; } }
+
+/* Five direct ink tools; keep the floating palette legible on touch screens. */
+#inkBar{max-width:calc(100vw - 12px);}
+#inkBar .ik-tools{gap:5px;flex-wrap:wrap;justify-content:center;}
+#inkBar button.ik-tool{color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:9px;min-width:58px;min-height:42px;padding:5px 8px;font-size:12px;}
+#inkBar button.ik-tool:hover{background:rgba(255,255,255,.18);}
+#inkBar button.ik-tool.on{background:#f3efe5;color:#202020;border-color:#fff;}
+#inkBar .ik-tool svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
+#inkBar .ik-red-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#e5484d;border:2px solid #fff;}
+#inkBar .ik-brush-hint{font-size:11px;line-height:1.5;color:rgba(255,255,255,.70);min-height:16px;}
+@media(max-width:420px){#inkBar .ik-body{padding:7px 8px;}#inkBar button.ik-tool{min-width:50px;padding:4px 5px;font-size:11px;}}
