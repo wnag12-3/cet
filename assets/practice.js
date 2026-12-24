@@ -3,7 +3,7 @@
   'use strict';
 
   /* 构建标记：用于确认浏览器加载的是最新版本 */
-  window.__CET_BUILD = 'SEL-2026-12-17-2345';
+  window.__CET_BUILD = 'DUAL-2026-12-24-1500';
 
   var C = window.CETCore, X = window.CETExam;
   if (!C || !X) {
@@ -223,12 +223,13 @@
   }
   /* ------------------------------ 答题体验偏好（设置页可改） ------------------------------ */
   var K_STUDY_PREFS = 'cet_study_prefs_v1';
+  /* 旧字段 autoNext（选中即自动跳题）已废弃，不再读取；新字段默认关闭，避免提交后解析被跳走 */
   var studyPrefs = (function () {
     try {
       var o = JSON.parse(localStorage.getItem(K_STUDY_PREFS));
-      if (o && typeof o === 'object') return { autoNext: o.autoNext !== false };
+      if (o && typeof o === 'object') return { autoNextAfterSubmit: o.autoNextAfterSubmit === true };
     } catch (e) { }
-    return { autoNext: true };
+    return { autoNextAfterSubmit: false };
   })();
 
   function toast(msg) {
@@ -1836,7 +1837,7 @@
       h += '<div class="special-info"><b>' + esc(sessLabel) + ' · ' + esc(cur.label) + '</b>　共 ' + curCount + ' 题　建议用时约 ' + mins + ' 分钟</div>';
       h += '<button type="button" class="btn primary" data-act="startSpecial">开始专项练习</button>';
       h += '</div>';
-      h += '<div class="special-note">专项练习按练习模式进行：选完立即判分并显示解析，答错自动进错题本；本次不写入正式练习记录。</div>';
+      h += '<div class="special-note">专项练习按练习模式进行：选好答案后点「提交答案」判定并显示解析，答错自动进错题本；本次不写入正式练习记录。</div>';
     } else {
       h += '<div class="empty"><b>这个场次没有「' + esc(cur ? cur.label : '') + '」的题目</b>换个场次或换一种题型试试。</div>';
     }
@@ -3378,13 +3379,13 @@
     if (ses.mode === 'mock') h += '<span class="ex-timer' + (left <= 300 ? ' low' : '') + '" id="timer" role="timer" aria-label="剩余时间">' + X.fmtTime(left) + '</span>';
     h += '<span class="ex-count">第 ' + (ses.idx + 1) + ' / ' + n + ' 题</span>';
     h += '<button type="button" class="btn ghost sm" data-act="ink" aria-pressed="false">批注</button>';
-    h += '<button type="button" class="btn ghost sm" data-act="side">本篇解析</button>';
+    h += '<button type="button" class="btn ghost sm" data-act="side">' + (ses.mode === 'mock' ? '本篇资料' : '本篇解析') + '</button>';
     h += '<button type="button" class="btn ghost sm" data-act="sheet">' + (analysis ? '题目导航' : '答题卡') + '</button>';
     h += '</div></div>';
     h += '<div class="ex-prog" aria-hidden="true"><i style="width:' + pct + '%"></i></div>';
     if (analysis) h += '<div class="ana-note">解析模式：不用作答，直接看答案与解析；不判分、不写入做题记录，也不影响错题本。</div>';
-    if (wrongMode) h += '<div class="ana-note wrong-note">错题重练：答对即从错题本移除，答错会保留并累计错误次数；本次不计入做题记录。</div>';
-    if (specialMode) h += '<div class="ana-note special-note">专项练习：选完立即判分，答错自动进错题本；本次不写入正式练习记录，题库数据不受影响。</div>';
+    if (wrongMode) h += '<div class="ana-note wrong-note">错题重练：提交判定后答对即从错题本移除，答错会保留并累计错误次数；本次不计入做题记录。</div>';
+    if (specialMode) h += '<div class="ana-note special-note">专项练习：提交后判定，答错自动进错题本；本次不写入正式练习记录，题库数据不受影响。</div>';
     el.bar.innerHTML = h;
   }
 
@@ -4667,7 +4668,7 @@
 
   /** 应用提示效果 */
   function applyHint(q) {
-    if (!q) return;
+    if (!q || !ses || ses.mode === 'mock') return;
     var h = hintState[q.id] || {};
     var scope = el.passage;
     if (!scope) return;
@@ -4707,7 +4708,7 @@
 
   /** 点「提示」按钮 */
   function toggleHint(q) {
-    if (!q) return;
+    if (!q || !ses || ses.mode === 'mock') return;
     var h = hintState[q.id] || { level: 0 };
     if (h.level >= 2) {
       h.level = 1;      // 已到二级，再点回到一级
@@ -4984,9 +4985,18 @@
     var st = paperStat(paper.id);
     var last = st.history.length ? st.history[st.history.length - 1] : null;
 
+    var spTabs = [['rec', '本篇记录'], ['q', '逐题解析'], ['logic', '解题思路'], ['gram', '语法专题']];
+    // 考试模式交卷前不暴露逐题对错与解析
+    if (ses.mode === 'mock') {
+      spTabs = spTabs.filter(function (t) { return t[0] !== 'q' && t[0] !== 'logic'; });
+    }
+    var tabVisible = false;
+    spTabs.forEach(function (t) { if (t[0] === sideState.tab) tabVisible = true; });
+    if (!tabVisible) sideState.tab = 'rec';
+
     var h = '<div class="sp-head">';
     h += '<div class="sp-tabs">';
-    [['rec', '本篇记录'], ['q', '逐题解析'], ['logic', '解题思路'], ['gram', '语法专题']].forEach(function (t) {
+    spTabs.forEach(function (t) {
       h += '<button type="button" class="sp-tab' + (sideState.tab === t[0] ? ' on' : '') + '" data-sp="' + t[0] + '">' + t[1] + '</button>';
     });
     h += '</div>';
@@ -5023,13 +5033,16 @@
       } else {
         h += '<div class="sp-list">';
         lq.forEach(function (x, i) {
-          var answered = ses.answers[x.id] && ses.answers[x.id].picked;
-          var correct = answered && answered === x.answer;
-          var cls = answered ? (correct ? 'ok' : 'bad') : '';
+          var a = ses.answers[x.id];
+          // 练习模式只有提交后的题才显示对错；未提交（含已选未交）一律显示 —
+          var showVerdict = ses.mode === 'practice' && !!ses.revealed[x.id];
+          var picked = a && a.picked;
+          var correct = showVerdict && picked === x.answer;
+          var cls = showVerdict ? (correct ? 'ok' : 'bad') : '';
           h += '<button type="button" class="sp-qitem ' + cls + '" data-sp-go="' + (paper.questions.indexOf(x)) + '">'
             + '<b>' + (x.number || (i + 1)) + '</b>'
             + '<span>' + esc((x.stem || '').slice(0, 40)) + '</span>'
-            + '<em>' + (answered ? (correct ? '✓' : '✗') : '—') + '</em>'
+            + '<em>' + (showVerdict ? (correct ? '✓' : '✗') : '—') + '</em>'
             + '</button>';
         });
         h += '</div>';
@@ -5037,7 +5050,9 @@
     } else if (sideState.tab === 'logic') {
       var ql = paper.questions[ses.idx];
       var ex = ql ? (ql.explanation || '') : '';
-      if (ex) {
+      if (ses.mode === 'practice' && ql && !ses.revealed[ql.id]) {
+        h += '<div class="sp-hint">提交本题后再看解题思路。</div>';
+      } else if (ex) {
         h += '<div class="sp-content">' + esc(ex).replace(/\n/g, '<br>') + '</div>';
       } else {
         h += '<div class="sp-hint">这道题题库没有提供解析。可以试试划词「解析这句」。</div>';
@@ -5162,11 +5177,12 @@
       return h;
     }
     var ok = picked === q.answer;
+    var auto = !!studyPrefs.autoNextAfterSubmit;
     var h = '<div class="fb ' + (ok ? 'ok' : 'bad') + '" role="status" aria-live="polite">';
-    h += '<span class="fb-autonext" aria-hidden="true"><i></i></span>';
+    if (auto) h += '<span class="fb-autonext" aria-hidden="true"><i></i></span>';
     h += '<div class="fb-title">' + (ok ? '回答正确' : '回答错误')
       + '<span class="fb-right">正确答案 <b>' + esc(q.answer) + '</b>' + (ok ? ' · +' + fmtScore(X.fullScore(q, paper.level)) + ' 分' : '')
-      + '<span class="fb-autonext-tip" aria-hidden="true">即将进入下一题…</span></span></div>';
+      + (auto ? '<span class="fb-autonext-tip" aria-hidden="true">即将进入下一题…</span>' : '') + '</span></div>';
     h += '<div class="fb-exp' + (q.explanation ? '' : ' muted') + '">' + (q.explanation ? esc(q.explanation) : '这道题暂无解析。') + '</div>';
     h += '</div>';
     return h;
@@ -5199,7 +5215,7 @@
     h += '<span class="q-no">' + displayNo(q, ses.idx) + '</span>';
     h += '<span class="tbadge ' + gcls + '">' + esc(info.label) + '</span>';
     h += '<span class="q-score">' + fmtScore(X.fullScore(q, paper.level)) + ' 分</span>';
-    if (info.choice && !revealed) {
+    if (info.choice && !revealed && ses.mode !== 'mock') {
       var _lv = (hintState[q.id] || {}).level || 0;
       h += '<button type="button" class="hint-toggle' + (_lv ? ' on' : '') + '" data-hint-toggle="' + esc(q.id) + '">'
         + '<span class="ht-ico">?</span>提示' + (_lv ? '<em>L' + _lv + '</em>' : '') + '</button>';
@@ -5223,19 +5239,33 @@
         if (!letters.length) letters = 'ABCDEFGHIJKLMNO'.split('');
         h += '<div class="lgrid" role="group" aria-label="段落字母">' + letters.map(function (L) {
           return optBtnHTML('lopt', L, '', picked, q.answer, revealed);
-        }).join('') + '</div><div class="lgrid-hint">' + (analysis ? '绿色为正确段落' : '点击段落字母作答') + '</div>';
+        }).join('') + '</div><div class="lgrid-hint">' + ((analysis || revealed) ? '绿色为正确段落' : '点击段落字母作答') + '</div>';
       } else {
         h += '<div class="olist" role="group" aria-label="选项">' + (q.options || []).map(function (o, i) {
           return optBtnHTML('opt', String.fromCharCode(65 + i), o, picked, q.answer, revealed);
         }).join('') + '</div>';
       }
 
-      // 提示区：所有选择题类型都挂（选择/词库/段落匹配）
-      if (!revealed) {
+      // 提示区：所有选择题类型都挂（选择/词库/段落匹配）；考试模式不提供提示
+      if (!revealed && ses.mode !== 'mock') {
         h += '<div data-hint-holder>' + renderHintBox(q) + '</div>';
       }
 
       if (revealed) h += feedbackHTML(paper, q, picked);
+      if (ses.mode === 'practice') {
+        if (!revealed) {
+          var hasSel = !!(ans && ans.picked);
+          h += '<div class="sub-bar"><button type="button" class="btn primary" data-act="submitPick"'
+            + (hasSel ? '' : ' disabled') + '>提交答案</button>'
+            + '<span class="sub-hint">选好后提交判定；提交后将显示解析并锁定本题</span></div>';
+        } else {
+          var lastQ = ses.idx >= paper.questions.length - 1;
+          h += '<div class="sub-bar"><button type="button" class="btn primary" data-act="'
+            + (lastQ ? 'finish' : 'next') + '">'
+            + (lastQ ? (ses.wrongMode ? '完成重练' : (ses.specialMode ? '完成专项' : '完成练习')) : '下一题')
+            + '</button></div>';
+        }
+      }
       return h;
     }
 
@@ -5311,8 +5341,14 @@
     return m;
   }
 
+  /** 练习模式以「已提交」为已作答口径；考试 / 解析沿用已选或已填 */
   function sheetItemDone(q) {
+    if (!ses) return false;
     var a = ses.answers[q.id];
+    if (ses.mode === 'practice') {
+      if (!ses.revealed[q.id]) return false;
+      return X.isChoice(q) ? !!(a && a.picked) : !!(a && String(a.text || '').trim());
+    }
     return X.isChoice(q) ? !!(a && a.picked) : !!(a && String(a.text || '').trim());
   }
 
@@ -5320,7 +5356,8 @@
   function sheetItemState(q) {
     if (ses.mode === 'analysis') return '';
     var a = ses.answers[q.id];
-    if (ses.mode === 'practice' && ses.revealed[q.id]) {
+    if (ses.mode === 'practice') {
+      if (!sheetItemDone(q)) return '';   // 已选未提交按未答统计
       if (X.isChoice(q)) return (a && a.picked === q.answer) ? 'right' : 'wrong';
       return 'done';
     }
@@ -5703,15 +5740,17 @@
    * 作答操作
    * ================================================================== */
   /* ================================================================== *
-   * A · 答完自动进入下一题
-   *   练习 / 专项 / 错题重练 + 选择题 + 非末题；答对停 0.8s、答错停 1.6s。
+   * A · 提交后自动进入下一题（设置项 autoNextAfterSubmit，默认关闭）
+   *   仅练习 / 专项 / 错题重练的选择题、已提交、非末题；答对停 0.8s、答错停 1.6s。
    *   用户介入（按键 / 指向反馈卡 / 点别处 / 切标签页 / 开弹层 / 开批注）都会取消这一次自动跳。
    * ================================================================== */
   function autoNextAllowed() {
-    if (!ses || !studyPrefs.autoNext) return false;
-    if (!(ses.mode === 'practice' || ses.wrongMode || ses.specialMode)) return false;
+    if (!ses || !studyPrefs.autoNextAfterSubmit) return false;
+    if (ses.mode !== 'practice') return false;   // 含专项 / 错题重练
     var paper = currentPaper();
     if (!paper || ses.idx >= paper.questions.length - 1) return false;
+    var q = paper.questions[ses.idx];
+    if (!q || !X.isChoice(q) || !ses.revealed[q.id]) return false;
     if (el.sheet && !el.sheet.hidden) return false;
     if (el.wcard && !el.wcard.hidden) return false;
     if (document.body.classList.contains('ink-on')) return false;
@@ -5775,15 +5814,16 @@
     tip.className = 'kbd-tip';
     tip.setAttribute('role', 'note');
     tip.innerHTML = '<span>键盘：<kbd class="keycap">A</kbd>–<kbd class="keycap">D</kbd> 选答案'
-      + ' · <kbd class="keycap">←</kbd> <kbd class="keycap">→</kbd> 切题'
-      + ' · <kbd class="keycap">Enter</kbd> 下一题</span>'
+      + ' · <kbd class="keycap">Enter</kbd> 提交'
+      + ' · <kbd class="keycap">←</kbd> <kbd class="keycap">→</kbd> 切题</span>'
       + '<button type="button" class="kbd-tip-x">知道了</button>';
     tip.querySelector('.kbd-tip-x').addEventListener('click', function () { cancelAutoNext(); dismissKbdTip(); });
     nav.parentNode.insertBefore(tip, nav);
     ui.kbdTipTimer = setTimeout(function () { removeKbdTip(true); }, 10000);
   }
 
-  function pick(v) {
+  /** 选中选项：练习模式只记录草稿，提交后才判定；考试模式行为与之前一致 */
+  function selectOption(v) {
     if (!ses || ses.mode === 'analysis') return;
     var paper = currentPaper();
     if (!paper) return;
@@ -5793,53 +5833,75 @@
 
     dismissKbdTip();
     ses.answers[q.id] = { picked: v };
+    saveSession();
+    var hadFocus = focusInside(el.qbox);
+    renderQuestionOnly();
     if (ses.mode === 'practice') {
-      ses.revealed[q.id] = true;
-      if (v === q.answer) {
-        if (ses.wrongMode) {
-          var rp = String(q.id).split('#')[0], rq = String(q.id).split('#')[1];
-          if (removeWrong(rp, rq)) toast('答对了，已从错题本移除');
-          else toast('答对了');
-        } else if (ses.specialMode) {
-          var spp = String(q.id).split('#')[0], spq = String(q.id).split('#')[1];
-          if (removeWrong(spp, spq)) toast('答对了，已从错题本移除');
-          else toast('答对了');
-        } else if (removeWrong(paper.id, q.id)) {
-          toast('答对了，已从错题本移除');
+      var sb = el.qbox.querySelector('[data-act="submitPick"]');
+      if (sb && hadFocus) { try { sb.focus({ preventScroll: true }); } catch (e) { } }
+    } else {
+      refocusAfterAnswer(hadFocus);
+    }
+  }
+
+  /** 练习提交后的判定与错题本结算（原 pick() 的练习分支原样抽出） */
+  function settlePracticeVerdict(paper, q, v) {
+    if (v === q.answer) {
+      if (ses.wrongMode) {
+        var rp = String(q.id).split('#')[0], rq = String(q.id).split('#')[1];
+        if (removeWrong(rp, rq)) toast('答对了，已从错题本移除');
+        else toast('答对了');
+      } else if (ses.specialMode) {
+        var spp = String(q.id).split('#')[0], spq = String(q.id).split('#')[1];
+        if (removeWrong(spp, spq)) toast('答对了，已从错题本移除');
+        else toast('答对了');
+      } else if (removeWrong(paper.id, q.id)) {
+        toast('答对了，已从错题本移除');
+      }
+    } else {
+      if (ses.wrongMode) {
+        var wp = String(q.id).split('#')[0], wq = String(q.id).split('#')[1];
+        var wk = wrongKey(wp, wq);
+        if (rec.wrong[wk]) { rec.wrong[wk].count = (rec.wrong[wk].count || 0) + 1; rec.wrong[wk].at = Date.now(); saveRecords(); }
+      } else if (ses.specialMode) {
+        // 专项练习的题 id 形如 "原卷id#原题id"：回填到真实试卷的错题本
+        var sp = String(q.id).split('#')[0], sq = String(q.id).split('#')[1];
+        var srcPaper = findPaper(sp);
+        if (srcPaper) {
+          var srcQ = null;
+          for (var si = 0; si < srcPaper.questions.length; si++) {
+            if (String(srcPaper.questions[si].id) === sq) { srcQ = srcPaper.questions[si]; break; }
+          }
+          if (srcQ) addWrong(srcPaper, srcQ);
         }
       } else {
-        if (ses.wrongMode) {
-          var wp = String(q.id).split('#')[0], wq = String(q.id).split('#')[1];
-          var wk = wrongKey(wp, wq);
-          if (rec.wrong[wk]) { rec.wrong[wk].count = (rec.wrong[wk].count || 0) + 1; rec.wrong[wk].at = Date.now(); saveRecords(); }
-        } else if (ses.specialMode) {
-          // 专项练习的题 id 形如 "原卷id#原题id"：回填到真实试卷的错题本
-          var sp = String(q.id).split('#')[0], sq = String(q.id).split('#')[1];
-          var srcPaper = findPaper(sp);
-          if (srcPaper) {
-            var srcQ = null;
-            for (var si = 0; si < srcPaper.questions.length; si++) {
-              if (String(srcPaper.questions[si].id) === sq) { srcQ = srcPaper.questions[si]; break; }
-            }
-            if (srcQ) addWrong(srcPaper, srcQ);
-          }
-        } else {
-          addWrong(paper, q);
-        }
+        addWrong(paper, q);
       }
-      saveSession();
-      var hadFocus = focusInside(el.qbox);
-      renderQuestionOnly();
-      refocusAfterAnswer(hadFocus);
-      var fb = el.qbox.querySelector('.fb');
-      if (fb) scrollIntoViewSafe(fb, 'nearest');
-      scheduleAutoNext(v === q.answer, q.id);
-    } else {
-      saveSession();
-      var hadFocus2 = focusInside(el.qbox);
-      renderQuestionOnly();
-      refocusAfterAnswer(hadFocus2);
     }
+  }
+
+  /** 提交本题：判定 + 显示解析 + 锁定选项（仅练习 / 专项 / 错题重练） */
+  function submitAnswer() {
+    if (!ses || ses.mode !== 'practice') return;
+    var paper = currentPaper();
+    if (!paper) return;
+    var q = paper.questions[ses.idx];
+    if (!X.isChoice(q)) return;
+    var a = ses.answers[q.id];
+    if (!(a && a.picked) || ses.revealed[q.id]) return;
+
+    var v = a.picked;
+    dismissKbdTip();
+    ses.revealed[q.id] = true;
+    settlePracticeVerdict(paper, q, v);
+    saveSession();
+
+    var hadFocus = focusInside(el.qbox);
+    renderQuestionOnly();
+    refocusAfterAnswer(hadFocus);
+    var fb = el.qbox.querySelector('.fb');
+    if (fb) scrollIntoViewSafe(fb, 'nearest');
+    scheduleAutoNext(v === q.answer, q.id);
   }
 
   function submitSub() {
@@ -5895,17 +5957,29 @@
     if (!ses || ses.mode === 'analysis') return;
     var paper = currentPaper();
     if (!paper) return;
-    var n = paper.questions.length, unanswered = 0;
-    paper.questions.forEach(function (q) {
-      var a = ses.answers[q.id];
-      if (X.isChoice(q)) { if (!(a && a.picked)) unanswered++; }
-      else if (!(a && String(a.text || '').trim())) unanswered++;
-    });
+    var n = paper.questions.length;
     var msg;
     if (ses.mode === 'mock') {
+      var unanswered = 0;
+      paper.questions.forEach(function (q) {
+        var a = ses.answers[q.id];
+        if (X.isChoice(q)) { if (!(a && a.picked)) unanswered++; }
+        else if (!(a && String(a.text || '').trim())) unanswered++;
+      });
       msg = '确定交卷吗？\n已作答 ' + (n - unanswered) + ' / ' + n + ' 题' + (unanswered ? '，未作答 ' + unanswered + ' 题' : '') + '。\n交卷后不能再修改答案。';
     } else {
-      msg = unanswered ? '还有 ' + unanswered + ' 题未作答，确定完成练习吗？' : '确定完成练习并查看结果吗？';
+      // 练习模式：已选未提交 / 已填未提交都按未提交处理，不计分
+      var unsubmitted = 0, pickedNotSubmitted = 0;
+      paper.questions.forEach(function (q) {
+        if (ses.revealed[q.id]) return;
+        unsubmitted++;
+        var a = ses.answers[q.id];
+        if (X.isChoice(q)) { if (a && a.picked) pickedNotSubmitted++; }
+        else if (a && String(a.text || '').trim()) pickedNotSubmitted++;
+      });
+      msg = unsubmitted
+        ? '还有 ' + unsubmitted + ' 题未提交' + (pickedNotSubmitted ? '（含 ' + pickedNotSubmitted + ' 题已选未交）' : '') + '，未提交的题目不计分，确定完成练习吗？'
+        : '确定完成练习并查看结果吗？';
     }
     if (!window.confirm(msg)) return;
     finishSession(false);
@@ -5921,8 +5995,18 @@
     addSpent();
     pauseAudio();
 
-    var res = X.grade(paper, ses.answers, ses.bands);
     var mode = wasSpecial ? 'practice' : ses.mode;
+    // 练习模式（含专项 / 错题重练）只对已提交题判分；已选未提交按未作答
+    var gradedAnswers = ses.answers;
+    if (mode === 'practice') {
+      gradedAnswers = {};
+      paper.questions.forEach(function (q) {
+        if (!ses.revealed[q.id]) return;
+        var a = ses.answers[q.id];
+        if (a) gradedAnswers[q.id] = a;
+      });
+    }
+    var res = X.grade(paper, gradedAnswers, ses.bands);
     var dur = mode === 'mock'
       ? Math.max(0, Math.min(Math.round((paper.durationMinutes || 125) * 60), Math.round((Date.now() - ses.startedAt) / 1000)))
       : Math.max(0, Math.round(ses.spent || 0));
@@ -5963,7 +6047,7 @@
     }
 
     lastResult = {
-      paper: paper, mode: mode, res: res, answers: clone(ses.answers), bands: clone(ses.bands),
+      paper: paper, mode: mode, res: res, answers: clone(gradedAnswers), bands: clone(ses.bands),
       recId: recId, dur: dur, auto: !!auto,
       special: wasSpecial, specialMeta: wasSpecial ? specialMeta : null,
       wrongMode: wasWrong
@@ -6525,7 +6609,8 @@
       var land = (el.qbox && el.qbox.querySelector('.opt-btn, textarea, .snum')) || (el.nav && el.nav.querySelector('.btn.primary'));
       if (land) { try { land.focus({ preventScroll: true }); } catch (e) { } }
     }
-    else if (act === 'pick') pick(t.getAttribute('data-v'));
+    else if (act === 'pick') selectOption(t.getAttribute('data-v'));
+    else if (act === 'submitPick') submitAnswer();
     else if (act === 'submitSub') submitSub();
     else if (act === 'band') toggleBandExam(t.getAttribute('data-q'), Number(t.getAttribute('data-v')));
     else if (act === 'prev') {
@@ -6658,8 +6743,11 @@
     var optBtn = el.qbox && el.qbox.querySelector('.opt-btn[data-v="' + letter + '"]');
     if (!optBtn || optBtn.disabled) return;
     e.preventDefault();
-    pick(letter);
-    refocusAfterAnswer(true);   // 快捷键作答后把焦点交给“下一题”，Enter 即可继续
+    selectOption(letter);
+    // 练习模式：选中后焦点交给「提交答案」，Enter 即可提交；考试模式仍交给「下一题」
+    var sb = el.qbox && el.qbox.querySelector('[data-act="submitPick"]');
+    if (sb) { try { sb.focus({ preventScroll: true }); } catch (err) { } }
+    else refocusAfterAnswer(true);
   });
 
   // 焦点离开正文时清掉键盘选词高亮

@@ -1404,6 +1404,12 @@ body.study-workbench {
 .study-workbench #qBox > div > .btn.primary,
 .study-workbench #qBoxSingle > div > .btn.primary { margin-top: 14px; }
 
+/* 练习提交栏：纸页练习册里与底部导航同一套小圆角按钮 */
+.study-workbench .sub-bar { margin-top: 16px; gap: 12px; }
+.study-workbench .sub-bar .btn { min-width: 140px; min-height: 40px; }
+.study-workbench .sub-bar .btn[disabled] { opacity: .38; cursor: not-allowed; }
+.study-workbench .sub-bar .sub-hint { font-size: 12px; line-height: 1.6; letter-spacing: .02em; color: var(--wb-mute); }
+
 /* ---- 判分反馈 / 参考答案：左边一条色线，不要整块彩色卡片 ---- */
 .study-workbench .fb {
   position: relative;

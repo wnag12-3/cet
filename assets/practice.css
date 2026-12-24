@@ -146,6 +146,12 @@
 .ta-meta { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
 #qBox > div > .btn.primary { margin-top: 10px; }
 
+/* ---------- 练习提交栏：选中 → 提交答案 → 解析 / 下一题 ---------- */
+.sub-bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.sub-bar .btn { min-width: 132px; }
+.sub-bar .btn[disabled] { opacity: .45; cursor: not-allowed; }
+.sub-bar .sub-hint { font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+
 /* ---------- 判分反馈 / 参考答案 / 自评 ---------- */
 .fb { margin-top: 14px; border-radius: 12px; padding: 12px 14px; border: 1px solid var(--line); background: var(--md-surface-container-low); }
 .fb.ok { background: var(--md-success-container); border-color: var(--md-success-container); }
@@ -318,6 +324,7 @@
   .rv-ans { margin-left: 0; width: 100%; }
   .qnav { gap: 6px; padding-left: 8px; padding-right: 8px; }
   .qnav .btn { min-width: 72px; padding-left: 10px; padding-right: 10px; }
+  .sub-bar .btn { min-width: 112px; }
   .qnav-mid { font-size: 12px; }
   .ap { gap: 8px; padding: 8px 9px; }
   .ap-btn { width: 38px; height: 38px; }
