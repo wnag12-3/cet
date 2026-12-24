@@ -44,13 +44,6 @@
   return true;
  }
  function bounds(m){if(!m)return {width:0,height:0};return {width:m.advances.reduce(function(n,v){return n+v;},0),height:m.size*1.55};}
- window.CETFontDraft={ready:ready,list:list,options:options,prepare:prepare,drawText:drawText,bounds:bounds,state:function(){return Object.assign({},states);},windows:function(text){var text=String(text||""),windows=[],all=Object.keys(fonts).filter(function(k){return fonts[k];});if(text.length!==1)return windows;for(var font of all){var path=outline(fonts[font],text,104);if(path&&path.length<21000)windows.push({char:text,source:font,path:path,advance:fonts[font].charToGlyph(text).advanceWidth/fonts[font].unitsPerEm*104});}return windows;}};
- window.CETInkWriting={
-  ready:ready,
-  make:function(text,style,missing){
-   var m=prepare(text,style,104);if(!m||Array.from(text).length!==1||m.glyphs[0]?.char!==text||!m.glyphs[0]?.path)return null;
-   return {glyphs:m.glyphs.map(function(g){return {char:g.char,path:g.path,advance:g.advance,source:g.source};}),advances:m.advances,style:m.style,missing:Number(missing)||0};
-  }
- };
+ window.CETFontDraft={ready:ready,list:list,options:options,prepare:prepare,drawText:drawText,bounds:bounds,state:function(){return Object.assign({},states);}};
  window.dispatchEvent(new CustomEvent('cet-fontdraft-ready'));
 })();
