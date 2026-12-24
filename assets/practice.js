@@ -4199,18 +4199,18 @@
     var qs = paper.questions || [];
     var total = qs.length;
     var done = 0, right = 0, wrong = 0;
-    var ans = {};
 
-    // 当前会话里的作答
-    if (ses && ses.p === pid && ses.answers) ans = ses.answers;
-
-    qs.forEach(function (q) {
-      var a = ans[q.id];
-      var picked = a && a.picked;
-      if (!picked) return;
-      done++;
-      if (picked === q.answer) right++; else wrong++;
-    });
+    // 当前会话里的作答：仅练习模式且已提交的题计入；提交前与考试中只按未做统计，避免提前暴露对错
+    if (ses && ses.p === pid && ses.mode === 'practice' && ses.answers) {
+      qs.forEach(function (q) {
+        if (!ses.revealed[q.id]) return;
+        var a = ses.answers[q.id];
+        var picked = a && a.picked;
+        if (!picked) return;
+        done++;
+        if (picked === q.answer) right++; else wrong++;
+      });
+    }
 
     // 历史记录里的错题
     var histWrong = 0;
