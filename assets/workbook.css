@@ -1404,6 +1404,12 @@ body.study-workbench {
 .study-workbench #qBox > div > .btn.primary,
 .study-workbench #qBoxSingle > div > .btn.primary { margin-top: 14px; }
 
+/* 练习提交栏：纸页练习册里与底部导航同一套小圆角按钮 */
+.study-workbench .sub-bar { margin-top: 16px; gap: 12px; }
+.study-workbench .sub-bar .btn { min-width: 140px; min-height: 40px; }
+.study-workbench .sub-bar .btn[disabled] { opacity: .38; cursor: not-allowed; }
+.study-workbench .sub-bar .sub-hint { font-size: 12px; line-height: 1.6; letter-spacing: .02em; color: var(--wb-mute); }
+
 /* ---- 判分反馈 / 参考答案：左边一条色线，不要整块彩色卡片 ---- */
 .study-workbench .fb {
   position: relative;
@@ -1616,6 +1622,50 @@ body.study-workbench {
 .study-workbench .sheet-legend i { width: 10px; height: 10px; border-radius: 50%; border-color: var(--wb-line); background: transparent; }
 .study-workbench .modal-foot { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--wb-line-2); }
 .study-workbench .sheet-info { font-size: 13px; font-weight: 500; letter-spacing: .04em; color: var(--wb-ink-2); }
+
+/* 分区答题卡：书眉索引 / 筛选字签 / 题型组 */
+.study-workbench .sheet-tools { margin-bottom: 2px; }
+.study-workbench .sheet-tabs { gap: 2px 4px; padding: 0 0 10px; margin-bottom: 6px; border-bottom: 1px dashed var(--wb-line); }
+.study-workbench .sheet-tab {
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--wb-mute);
+  font-family: var(--wb-song);
+  font-size: 13.5px;
+  font-weight: 400;
+  letter-spacing: .08em;
+  padding: 4px 10px;
+}
+.study-workbench .sheet-tab:hover { color: var(--wb-accent); background: var(--wb-accent-softer); }
+.study-workbench .sheet-tab.on { background: var(--wb-accent-soft); color: var(--wb-accent-deep); border-color: transparent; }
+.study-workbench .sheet-filters { padding: 0 0 9px; gap: 6px; border-bottom: 1px dashed var(--wb-line-2); margin-bottom: 2px; }
+.study-workbench .sf-chip {
+  border-radius: 2px;
+  border-color: var(--wb-line);
+  background: transparent;
+  color: var(--wb-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  padding: 3px 10px;
+}
+.study-workbench .sf-chip:hover { border-color: var(--wb-accent); color: var(--wb-accent); }
+.study-workbench .sf-chip[aria-pressed="true"] { background: var(--wb-accent); border-color: var(--wb-accent); color: #FBF8F1; }
+.study-workbench .sheet-scroll { padding: 0 6px 0 2px; }
+.study-workbench .sheet-sec { padding-top: 14px; }
+.study-workbench .sheet-sec:first-child { padding-top: 4px; }
+.study-workbench .sheet-sec-head { border-bottom: 1px solid var(--wb-line); padding: 0 2px 6px; }
+.study-workbench .sheet-sec-name { font-family: var(--wb-song); font-size: 15px; font-weight: 400; letter-spacing: .14em; color: var(--wb-ink); }
+.study-workbench .sheet-sec-meta { font-size: 11.5px; letter-spacing: .04em; color: var(--wb-mute); }
+.study-workbench .sheet-grp-head { padding: 7px 2px; border-radius: 0; color: var(--wb-ink-2); font-size: 12.5px; letter-spacing: .02em; }
+.study-workbench .sheet-grp-head:hover { background: transparent; color: var(--wb-accent); }
+.study-workbench .sgh-name { font-weight: 600; }
+.study-workbench .sgh-meta { font-size: 11.5px; letter-spacing: .02em; color: var(--wb-mute); }
+.study-workbench .sheet-grp-body { margin: 2px 0 8px; }
+.study-workbench .sheet-sec .sheet { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); justify-items: center; gap: 9px 6px; }
+.study-workbench .sheet-empty { margin: 14px 0 4px; padding: 22px 14px 18px; border: 1px dashed var(--wb-line); border-radius: 3px; background: var(--wb-paper-2); color: var(--wb-mute); font-size: 12.5px; letter-spacing: .04em; }
+.study-workbench .sheet-tab:focus-visible, .study-workbench .sf-chip:focus-visible, .study-workbench .sheet-grp-head:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
 
 /* ==========================================================================
  * 8. 结果页
@@ -1900,8 +1950,13 @@ body.study-workbench {
   .study-workbench .stat .v { font-size: 24px; }
   .study-workbench .special-start { padding: 12px 14px; }
   .study-workbench .modal-card { padding: 20px 16px 14px; }
+  .study-workbench .modal-card.sheet-card { padding: 20px 16px 14px; }
   .study-workbench .sheet { gap: 8px 4px; }
   .study-workbench .snum { width: 36px; height: 36px; }
+  .study-workbench .sheet-tab { font-size: 12.5px; padding: 4px 8px; letter-spacing: .04em; }
+  .study-workbench .sheet-sec-name { font-size: 14px; }
+  .study-workbench .sheet-sec .sheet { gap: 8px 4px; }
+  .study-workbench .sheet-sec .snum { width: 36px; height: 36px; }
   .study-workbench .res-hero { padding: 20px 18px 20px; }
   .study-workbench .res-score { font-size: 40px; }
   .study-workbench .res-score small { display: block; margin-left: 0; margin-top: 4px; font-size: 12.5px; }
