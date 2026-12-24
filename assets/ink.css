@@ -977,3 +977,44 @@ body.ink-on .ink-canvas {
   .ink-bar.polished .ik-tool svg { width: 19px; height: 19px; }
   .ink-bar.polished .ik-color { width: 24px; height: 24px; }
 }
+
+/* 手写转文字：笔尖即输入；字形面板留在工具栏内，不生成文本框。 */
+.ik-writing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, .06);
+  border-radius: 10px;
+  color: #fff;
+}
+.ik-writing[hidden], .ik-writing [hidden], .ik-writing .ik-write-done { display: none; }
+.ik-write-label { color: rgba(255,255,255,.62); font-size: 11px; margin-left: -1px; }
+.ik-write-status { font-size: 11px; color: rgba(255,255,255,.62); white-space: nowrap; padding: 0 3px; }
+.ik-write-status.ik-err { color: #ffd09a; }
+.ik-text-toggle { width: auto; padding: 0 8px; gap: 3px; color: #cfeaff; background: rgba(110,193,255,.16); }
+.ik-text-toggle.on { background: rgba(255,255,255,.12); color: #fff; }
+.ik-writing .ik-font-sel { min-width: 102px; }
+.ik-writing .ik-import { margin-left: -2px; }
+.ik-writing .ik-font-size { min-width: 48px; }
+.ink-bar.polished .ik-writing .ik-tool { min-width: 44px; min-height: 42px; }
+@media (max-width: 760px) {
+  .ik-writing { gap: 4px; padding: 5px 4px; }
+  .ik-writing .ik-font-sel { min-width: 88px; }
+  .ik-write-status { font-size: 10px; padding: 0; }
+  .ik-writing .ik-fmt { width: 32px; height: 32px; }
+}
+.ik-custom-shape { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); color: transparent; pointer-events: none; white-space: nowrap; }
+
+/* 本地手写墨迹：工具栏只选择笔触，不产生独立输入框。 */
+.ik-brush-panel { display: flex; align-items: center; gap: 5px; padding: 5px 8px; color: #fff;
+  border: 1px solid rgba(255,255,255,.15); border-radius: 10px; background: rgba(255,255,255,.07); }
+.ik-brush-panel[hidden] { display: none; }
+.ik-brush-panel .ik-font-sel { min-width: 98px; }
+.ik-beauty-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; margin: 5px 7px 4px; padding: 4px; border-radius: 9px; background: rgba(255,255,255,.075); }
+.ik-beauty-controls[hidden] { display: none; }
+.ik-beauty-option, .ik-ink-font { border: 1px solid rgba(255,255,255,.16); border-radius: 7px; padding: 4px 8px; color: #eee; background: #333; font: 11px/1.35 system-ui, sans-serif; cursor: pointer; }
+.ik-beauty-option.on { background: #eee; color: #222; }
+@media (max-width: 600px) { .ik-brush-ink-label { display: none; } .ik-brush-panel { flex-wrap: wrap; } }

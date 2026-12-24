@@ -2,6 +2,7 @@
  * 批注模式（全站通用）
  *   任意页面引入即可：覆盖一层 canvas，用触控笔/手指/鼠标书写
  *   工具：钢笔 / 铅笔 / 荧光笔 / 马克笔 / 橡皮
+ *   文字工具：手写后直接转成所选字体的文字
  *   支持：调色、粗细、撤销、清空、保存图片
  *   数据按「页面 + 模式」存本地，刷新不丢
  * ================================================================== */
@@ -10,6 +11,7 @@
 
   var K_INK = 'cet_ink_v1';
   var K_CFG = 'cet_ink_cfg_v1';
+  var K_READING = 'cet_ink_read_v1';
 
   /*
    * 注意：canvas 是独立的一层透明画布，盖在 HTML 文字上方。
@@ -19,20 +21,25 @@
    *   - 荧光笔 / 马克笔：半透明，颜色淡淡的，文字清晰可读
    */
   var TOOLS = [
-    { key: 'pen',    name: '圆珠笔', w: 2.0, alpha: 1,    comp: 'source-over' },
+    { key: 'pen',    name: '圆珠笔', w: 2.6, alpha: 1,    comp: 'source-over' },
     { key: 'pencil', name: '铅笔',   w: 1.6, alpha: 0.72, comp: 'source-over', dash: [2, 2] },
     { key: 'hiliter',name: '荧光笔', w: 18,  alpha: 0.26, comp: 'source-over' },
     { key: 'marker', name: '马克笔', w: 9,   alpha: 0.20, comp: 'source-over' },
     { key: 'eraser', name: '橡皮',   w: 22,  alpha: 1,    comp: 'destination-out' },
     { key: 'text',   name: '文字',   w: 1,   alpha: 1,    comp: 'source-over' }
   ];
+  // The former OCR prototype was never a tested recognizer. This local ink
+  // tool draws the handwriting itself: no recognition, upload or input box.
+  TOOLS[TOOLS.length-1].name='美化';
 
   var COLORS = ['#1d1d1f', '#e5484d', '#f5a524', '#30a46c',
                 '#0091ff', '#8e4ec6', '#e93d82', '#8a8a8e'];
 
   var state = {
+    onDevice: /Android|iPad|iPhone|iPod|Mobile|Tablet/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
     on: false,
     tool: 'pen',
+    beauty: { brush: 'fountain', font: 'cedarville-cursive' },
     color: COLORS[1],
     size: 1,          // 0细 1中 2粗
     drawing: false,
@@ -43,18 +50,22 @@
     dpr: 1,
     // 文字工具属性
     fontFamily: 'system',   // 字体键
+    textFont: 'system',     // 文字工具独立选择，手写和键盘输入共用
     fontSize: 22,           // px
     bold: false,
     italic: false,
     underline: false,
     editing: null,          // 正在编辑的文字块 id
+    handwriting: true,      // 文字工具默认手写，不弹出输入框
     wipeBackup: null,       // 清屏前的备份（供撤销恢复）
     dragText: null,         // 正在拖动的文字块
     barFolded: false,       // 工具栏是否收起
     barPos: null            // 工具栏拖动后的位置 {x,y}
   };
+  var reader = { ref: '', strokes: [], at: 0, down: false, pointer: null, job: 0, busy: false,
+    key: '', hover: '', last: '', error: '', loading: null, inkAt: 0, strokesAt:0, sent:0, receiving:false };
 
-  /* 可选字体（都在系统里，无需加载 web font） */
+  /* 可选字体；导入字体另由 CustomFonts 注册，手写转文字使用同一字体列表。 */
   var FONTS = [
     { key: 'system',   name: '默认',   css: '-apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
     { key: 'serif',    name: '宋体',   css: '"SimSun", "Songti SC", serif' },
@@ -66,19 +77,11 @@
     { key: 'times',    name: 'Times',  css: '"Times New Roman", Times, serif' }
   ];
 
-  function fontCSS() {
-    // 导入的自定义字体：key 形如 'uf:UserFont_xxx'
-    if (state.fontFamily && state.fontFamily.indexOf('uf:') === 0) {
-      return '"' + state.fontFamily.slice(3) + '", sans-serif';
-    }
-    for (var i = 0; i < FONTS.length; i++) {
-      if (FONTS[i].key === state.fontFamily) return FONTS[i].css;
-    }
-    return FONTS[0].css;
-  }
-
-  /** 取字体 css（供 textFont 用，同时处理自定义字体） */
+  var props = {};
   function fontCssOf(key) {
+    if (key==='cedarville-cursive') return '"Cedarville Cursive", cursive';
+    if (key==='reenie-beanie') return '"Reenie Beanie", cursive';
+    if (typeof key === 'string' && key.indexOf('hg:') === 0) return FONTS[0].css;
     if (key && key.indexOf('uf:') === 0) {
       return '"' + key.slice(3) + '", sans-serif';
     }
@@ -87,6 +90,441 @@
     }
     return FONTS[0].css;
   }
+
+  /* HANDWRITING: each character is a resizable glyph document in the current scene.
+   * Resolved characters live in a text block, alongside ordinary typed text.
+   * Writing frames exist only while drawing; they are never a text input or a saved stroke. */
+  var readingFonts = {};
+  function readingFontFor(ref) {
+    if (readingFonts[ref]) return readingFonts[ref];
+    var a = String(ref).split('.'), family = a.shift();
+    var b = a.join('.') || '0', variant = /^(0|b|i|bi)$/.test(b) ? b : '0';
+    return { id: ref, family: family, weight: variant.indexOf('b') >= 0 ? 700 : 400,
+      style: variant.indexOf('i') >= 0 ? 'italic' : 'normal', variant: variant };
+  }
+  function glyphFont(t) {
+    var ref = readingFontFor(t.font);
+    return (t.italic || ref.style === 'italic' ? 'italic ' : '') +
+      (t.bold || ref.weight === 700 ? 'bold ' : '') + t.size + 'px ' + fontCssOf(t.font);
+  }
+  function glyphOf(value) {
+    if (typeof value !== 'string' || value.slice(0, 3) !== 'hg:') return '';
+    return value;
+  }
+
+
+  function isIndexKey(t, key) { return t && t.type === 'inkhand-index' && t.key === key; }
+  function parsedIndex(doc) {
+    var parts = doc.key.slice(3).split('.'), value = { cols: {}, key: doc.key };
+    parts.slice(1).forEach(function (part) {
+      if (/^[0-9a-z]+:\d+$/.test(part)) { var a = part.split(':'); value.cols[a[0]] = Number(a[1]); }
+      else if (/^[a-z]:-?\d+$/.test(part)) { var b = part.split(':'); value[b[0]] = Number(b[1]); }
+    });
+    return value;
+  }
+  function writeDoc(doc) {
+    if (!doc) return;
+    var p = parsedIndex(doc);
+    return { key: doc.key, id: doc.id, x: Number(p.x) || 0, y: Number(p.y) || 0,
+      size: Number(p.size) || 64, cell: Number(p.cell) || 5, cols: p.cols };
+  }
+  function writeKey(d) {
+    return 'hg:' + d.id + '.x' + Math.round(d.x) + '.y' + Math.round(d.y) + '.s' + d.size + '.cell' + d.cell +
+      Object.keys(d.cols).sort().map(function (k) { return '.' + k + ':' + d.cols[k]; }).join('');
+  }
+  function spaceAfter(t, char) {
+    state.ctx.save(); state.ctx.font = glyphFont(t);
+    var w = state.ctx.measureText(char || '中').width;
+    state.ctx.restore(); return w;
+  }
+  function glyphWidth(t, value) {
+    var arr = String(value).split('\n'), w = 0;
+    arr.forEach(function (line) {
+      var f = glyphOf(line), i = 0;
+      state.ctx.save(); state.ctx.font = glyphFont(t);
+      while (i < line.length) {
+        if (f && line.indexOf(f, i) === i) { w += spaceAfter(t, line[i]); i += f.length + 1; }
+        else { var ch = line[i++]; w += state.ctx.measureText(ch).width; }
+      }
+      state.ctx.restore();
+    });
+    return w;
+  }
+  function readingWidth(t) {
+    var ctx = state.ctx, max = 0;
+    String(t.text || '').split('\n').forEach(function (line) {
+      var x = 0, i = 0, f;
+      while (i < line.length) {
+        f = glyphOf(line);
+        if (f && line.indexOf(f, i) === i) {
+          var raw = state.strokes.filter(function (s) { return s.type === 'inkhand' && s.key === f; })[0];
+          if (raw && raw.recognition === 'glyph') { x += raw.data.advance || t.size; i += f.length + 1; continue; }
+        }
+        ctx.save(); ctx.font = textFont(t);
+        var next = f ? line.indexOf(f, i) : -1;
+        if (next < 0) next = line.length;
+        x += ctx.measureText(line.slice(i, next)).width; i = next;
+        ctx.restore();
+      }
+      max = Math.max(max, x);
+    });
+    return Math.ceil(max) + 4;
+  }
+
+
+  function loadReadingFont(ref) {
+    var r = readingFontFor(ref);
+    if (!readingFonts[ref]) return Promise.reject(new Error('font unavailable'));
+    if (findReadingFace(ref)) return readingFontFace(r);
+    if (r.custom) return CustomFonts.restore().then(function () { return readingFontFace(r); });
+    return readingFontFace(r);
+  }
+  function findReadingFace(ref) {
+    var r = readingFontFor(ref), all = CustomFonts.all();
+    for (var i = 0; i < all.length; i++) if (all[i].family === r.family) return all[i];
+    return null;
+  }
+  function registerReadingFonts(rec, bold, italic) {
+    var variant = (bold ? 'b' : '0') + (italic ? 'i' : '0');
+    var ref = 'UserFont_' + rec.family + '.' + variant;
+    readingFonts[ref] = { id: ref, family: rec.family, variant: variant, weight: bold ? 700 : 400,
+      style: italic ? 'italic' : 'normal', owner: 'uf:' + rec.family, custom: true, label: rec.name };
+    saveReading({ font: readingFonts });
+  }
+  function fromBinary(s) {
+    var b = atob(s), bytes = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+    return bytes.buffer;
+  }
+  function drawGlyphText(t) {
+    var ctx = state.ctx, lines = textLines(t), lh = textLineHeight(t);
+    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = t.color; ctx.textBaseline = 'top';
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i], x = t.x + 2, y = t.y + 2 + i * lh, j = 0, f, raw, width = readingWidth(t) - 4;
+      while (j < line.length) {
+        f = glyphOf(line);
+        if (f && line.indexOf(f, j) === j) {
+          raw = state.strokes.filter(function (s) { return s.type === 'inkhand' && s.key === f; })[0];
+          if (raw && raw.recognition === 'glyph') {
+            drawStoredGlyph(raw, x, y, t, ctx);
+            x += raw.data.advance; j += f.length + 1;
+          } else { j++; x += Math.max(t.size, t.size + 4); }
+        } else {
+          var next = f ? line.indexOf(f, j) : -1; if (next < 0) next = line.length;
+          var chunk = line.slice(j, next);
+          ctx.save(); ctx.font = textFont(t); ctx.fillText(chunk, x, y);
+          x += ctx.measureText(chunk).width; j = next; ctx.restore();
+        }
+      }
+      if (t.underline) {
+        ctx.save(); ctx.strokeStyle = t.color; ctx.lineWidth = Math.max(1, t.size / 16);
+        ctx.beginPath(); ctx.moveTo(t.x + 2, Math.round(y + t.size * 1.06));
+        ctx.lineTo(t.x + 2 + width, Math.round(y + t.size * 1.06)); ctx.stroke(); ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  function drawStoredGlyph(raw, x, y, t, ctx) {
+    var g = raw.data, pts = g.strokes;
+    if (!pts || !pts.length || !g.cursor || !g.cursor[2]) return;
+    var s = t.size / g.cursor[2], cx = x + g.cursor[0] * s, cy = y + g.cursor[1] * s;
+    ctx.save(); ctx.fillStyle = t.color; ctx.strokeStyle = t.color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2.35, t.size * 0.072);
+    ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-2.1, -2.1);
+    pts.forEach(function (line) {
+      if (!line.length) return;
+      ctx.beginPath();
+      line.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
+      if (line.length === 1) { ctx.beginPath(); ctx.arc(line[0][0], line[0][1], ctx.lineWidth / 2 / s, 0, 2 * Math.PI); ctx.fill(); }
+      else ctx.stroke();
+    });
+    ctx.restore();
+  }
+  function drawRawInk(raw) {
+    var data = raw.data, st = data && data.strokes;
+    if (!st || !st.length || !data || !data.cell) return;
+    var ctx = state.ctx, dx = data.x, dy = data.y, scale = data.size / data.cell;
+    ctx.save(); ctx.strokeStyle = data.color || state.color; ctx.fillStyle = ctx.strokeStyle;
+    ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    st.forEach(function (line) {
+      if (!line.length) return;
+      ctx.beginPath(); line.forEach(function (pt, i) { i ? ctx.lineTo(dx + pt[0] * scale, dy + pt[1] * scale) : ctx.moveTo(dx + pt[0] * scale, dy + pt[1] * scale); });
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
+
+  function applyIndex(doc, key, text) {
+    var at = state.strokes.indexOf(doc);
+    if (at < 0) return;
+    var idx = state.strokes[at + 1];
+    if (!isIndexKey(idx, key)) {
+      idx = { type: 'inkhand-index', key: key, cols: {} };
+      state.strokes.splice(at + 1, 0, idx);
+    }
+    idx.cols = text;
+  }
+
+
+  function redrawWriting() {
+    var ctx = state.ctx, d = reader.target;
+    if (!ctx) return;
+    redraw();
+    if (!d || !reader.record || reader.job <= 0 || reader.strokes.length === 0) return;
+    // A normal writing frame: pen-position points use screen pixels directly, so what
+    // appears beneath the finger is the exact ink sent to recognition on lift.
+    var dx = d.x, dy = d.y, s = d.size / d.cell;
+    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.92;
+    ctx.strokeStyle = '#007aff'; ctx.lineWidth = 2.0; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    reader.strokes.forEach(function (st) {
+      ctx.beginPath();
+      st.forEach(function (p, i) {
+        if (i) ctx.lineTo(dx + p[0] * s, dy + p[1] * s); else ctx.moveTo(dx + p[0] * s, dy + p[1] * s);
+      });
+      if (st.length === 1) { ctx.arc(dx + st[0][0] * s, dy + st[0][1] * s, 1.4, 0, Math.PI * 2); ctx.fillStyle = '#007aff'; ctx.fill(); }
+      else ctx.stroke();
+    });
+    ctx.restore();
+  }
+  function finishWriting(save) {
+    if (save && reader.target) {
+      saveReading({ state: reader.job > 0 ? { ref: reader.ref, target: reader.target, strokes: reader.strokes, at: reader.at } : {} });
+    }
+  }
+  function setReader(force) {
+    applyReaderUI();
+    if (force || (state.tool === 'text' && state.handwriting)) redraw();
+  }
+  function applyReaderUI() {
+    var wr = false;
+    var fp = document.getElementById('ikFontPanel'); if (fp) fp.hidden = state.tool !== 'text' || state.handwriting;
+    var bar = document.getElementById('inkBar');
+    if (bar) {
+      var beautify=bar.querySelector('.ik-beauty-controls');
+      if (beautify) beautify.hidden=state.tool!=='text';
+      var btn = bar.querySelector('[data-ik-hand]');
+      if (btn) {
+        btn.hidden = state.tool !== 'text';
+        btn.setAttribute('aria-pressed', String(wr)); btn.classList.toggle('on', wr);
+        btn.textContent = wr ? '美化' : '键盘';
+      }
+    }
+    var cv = state.canvas;
+    if (cv) cv.style.cursor = state.tool === 'eraser' ? 'cell' : wr ? 'crosshair' : 'text';
+  }
+  function createWriting(x, y) {
+    if (state.beauty.font==='cedarville-cursive' || state.beauty.font==='reenie-beanie') {
+      if (!CETInkBeauty.isReady(state.beauty.font)) throw Error('英文墨迹没有加载');
+      var t={type:'text',id:newTextId(),x:x+2,y:y+2,text:state.beauty.font==='cedarville-cursive'?'CEDAR ENGLISH':'REENIE ENGLISH',color:state.color,font:'user',brush:state.beauty.brush,size:fontSizePx(),bold:false,italic:false,underline:false,alpha:1,w:0,comp:'source-over',pts:[]};
+      state.strokes.push(t);return;
+    }
+    if (x > 32) x -= 32;
+    if (y > 32) y -= 32;
+    var originX = Math.max(0, x), originY = Math.max(0, y), cell = 5;
+    var d = { id: 'glyph-' + Date.now().toString(36) + (++textSeq).toString(36), key: 'glyph-' + Date.now().toString(36),
+      x: originX, y: originY, size: 64, cell: cell, cols: { x: 0, y: 0 } };
+    var t = { type: 'text', id: newTextId(), x: originX, y: originY, text: '', color: state.color, font: state.textFont,
+      size: fontSizePx(), bold: state.bold, italic: state.italic, underline: state.underline,
+      alpha: 1, w: 0, comp: 'source-over', pts: [] };
+    var raw = { type: 'inkhand', recognition: 'pending', id: d.id, key: d.id,
+      data: { id: d.id, x: originX, y: originY, size: 64, cell: cell, cols: {}, first: [(x - originX) * cell / 64, (y - originY) * cell / 64], strokes: [] } };
+    // Stroke storage and text layout stay separate. The raw trace is metadata for the
+    // converted character, never a printable placeholder or a second editor.
+    t.font = state.textFont === 'user' ? (readingFonts[reader.ref] ? readingFonts[reader.ref].family : state.textFont) : state.textFont;
+    state.strokes.push(raw, t);
+    reader.targetPtr = raw; reader.ptr = raw; reader.target = d; reader.record = raw;
+    reader.key = d.id; reader.ref = state.textFont; reader.strokes = []; reader.at = 0; reader.error = '';
+    redrawWriting(); refreshWriting();
+    return d;
+  }
+  function refreshWriting() {
+    var box = document.getElementById('ikWritingStatus');
+    if (box) {
+      box.textContent = reader.error ? '暂未识别，可点撤销' : reader.job > 0 ? '识别中…' : '笔尖落纸即写';
+      box.classList.toggle('ik-err', !!reader.error);
+    }
+  }
+  function startReader(ev) {
+    if (reader.job > 0) return false;
+    var rect = state.canvas.getBoundingClientRect();
+    var mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    if (mx < 0 || my < 0 || mx > window.innerWidth || my > window.innerHeight) return false;
+    if (reader.pending) {
+      var saved = reader.pending;
+      reader.pending = null;
+      var t0 = state.strokes[state.strokes.findIndex(function (s) { return s.type === 'text'; })];
+      if (!t0 || t0.text || !reader.ref || !Array.isArray(reader.strokes)) return false;
+      var restored = reader.strokes;
+      createWriting(saved.x + (saved.x > 32 ? 32 : 0), saved.y + (saved.y > 32 ? 32 : 0));
+      reader.strokes = restored; reader.job = Math.max(1, restored.length);
+      reader.record.data.font = reader.ref;
+      reader.record.data.restored = restored;
+    }
+    // Only an unfinished trace can receive more strokes. Completed rows are committed to
+    // the page; the next stroke begins a new character, without moving focus to an editor.
+    var pending = reader.job > 0 && reader.record && reader.record.recognition === 'pending' && state.strokes.indexOf(reader.record) >= 0;
+    if (!pending) createWriting(mx, my);
+    var d = reader.target;
+    var c = { stroke: [], start: [(mx - d.x) * d.cell / d.size, (my - d.y) * d.cell / d.size] };
+    reader.job++; reader.strokes.push(c.stroke); reader.down = true; reader.pointer = ev.pointerId; reader.at = Date.now();
+    reader.start = c.start; reader.startedAt = Date.now(); reader.dist = 0;
+    // An actual pointer lift commits the trace. A recognition timer is only a safety net;
+    // it never splits a character into separate strokes while the pen or finger is down.
+    if (reader.timer) clearTimeout(reader.timer);
+    reader.timer = setTimeout(function () {
+      reader.timer = null;
+      if (reader.down || reader.job === 0) return;
+      var r = reader, strokes = r.strokes.map(function (line) { return line.slice(); });
+      if (!r.record || state.strokes.indexOf(r.record) < 0) return;
+      if (r.record.recognition === 'pending') r.record.data.strokes = strokes;
+      commitReading(strokes);
+    }, 850);
+    redrawWriting(); refreshWriting(); return true;
+  }
+  function moveReader(ev) {
+    if (!reader.down || ev.pointerId !== reader.pointer) return;
+    var d = reader.target, rect = state.canvas.getBoundingClientRect();
+    var pt = [
+      Math.max(0, Math.min(d.cell - 1, (ev.clientX - rect.left - d.x) * d.cell / d.size)),
+      Math.max(0, Math.min(d.cell - 1, (ev.clientY - rect.top - d.y) * d.cell / d.size))], line = reader.strokes[reader.strokes.length - 1];
+    var last = line[line.length - 1] || reader.start;
+    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.055) return;
+    reader.dist = (reader.dist || 0) + Math.hypot(pt[0] - last[0], pt[1] - last[1]); line.push(pt);
+    if (reader.record) reader.record.data.strokes = reader.strokes.map(function (st) { return st.slice(); });
+    reader.at = Date.now(); redrawWriting();
+  }
+  function cancelReader() {
+    reader.down = false; reader.pointer = null;
+    if (reader.strokes.length) reader.at = Date.now();
+    redrawWriting();
+  }
+  function commitReader() {
+    if (!reader.down) return;
+    reader.down = false; reader.pointer = null; reader.at = Date.now();
+    var line = reader.strokes[reader.strokes.length - 1] || [];
+    if (reader.dist < 0.42) {
+      if (line.length === 0 && reader.startedAt && reader.startedAt < reader.at - 60) { reader.strokes.pop(); reader.job--; }
+      finishWriting(true); redrawWriting(); return;
+    }
+    reader.receiving = false;
+    var rawStrokes = reader.strokes.map(function (line) { return line.slice(); });
+    if (reader.timer) { clearTimeout(reader.timer); reader.timer = null; }
+    commitReading(rawStrokes);
+    reader.record.data.strokes = rawStrokes.map(function (line) { return line.slice(); });
+    redrawWriting();
+  }
+  var recognitionSeq = 0, ctxForMetrics = document.createElement('canvas').getContext('2d');
+  function commitReading(strokes) {
+    var w = reader;
+    if (w.job <= 0 || w.down || !w.record || state.strokes.indexOf(w.record) < 0 || !strokes.length) return;
+    var id = ++recognitionSeq, scene = pageKey();
+    w.job = -w.job;
+    w.pendingStrokes = strokes;
+    saveReading({ font:readingFonts, state:{pending:true, ref:w.ref, target:{x:w.target.x,y:w.target.y}, strokes:strokes, at:Date.now()} });
+    redraw(); refreshWriting();
+    window.CETInkWriting.recognize(w, strokes, {}).then(function (result) {
+      settleReading(id, scene, result);
+    }).catch(function () { settleReading(id, scene, { error: 'recognition failed' }); });
+  }
+  function settleReading(id, scene, result) {
+    if (id !== recognitionSeq || scene !== pageKey()) return;
+    var w = reader, d = w.target, t = w.ptr && state.strokes[state.strokes.indexOf(w.ptr) + 1];
+    var raw = w.record, c = result && result.candidates && result.candidates.length && result.candidates[0],
+        ch = c && String(c.character || '').trim().charAt(0);
+    if (!raw || !t || state.strokes.indexOf(w.record) < 0) { w.job = 0; refreshWriting(); return; }
+    w.job = 0; w.pendingStrokes = null;
+    if (ch && raw && t && state.strokes.indexOf(w.ptr) >= 0) {
+      raw.recognition = 'converted';
+      raw.data.font = state.textFont;
+      t.text += ch;
+      t.bold = state.bold; t.italic = state.italic; t.underline = state.underline;
+      t.color = state.color; t.size = state.fontSize;
+      t.font = state.textFont === 'user' ? readingFontFor(w.ref).family : state.textFont;
+      raw.data.strokes = JSON.parse(JSON.stringify(w.strokes));
+      raw.data.createdAt = Date.now();
+      saveReading({ font:readingFonts, state:{ target:{ref:w.ref}, strokes:[], at:0 } });
+    } else {
+      // Keep the actual ink visible if recognition is uncertain; an empty glyph must not
+      // silently swallow what the user wrote.
+      raw.recognition = 'ink';
+      raw.data.createdAt = Date.now(); saveReading({ state:{} });
+    }
+    w.key = ''; w.error = !ch; w.strokes = []; w.at = 0; w.dist = 0;
+    w.job = 0; w.receiving = false;
+    redraw(); saveStrokes(); refreshWriting();
+  }
+
+
+  var onDeviceSeq = 0;
+
+
+
+
+  function selectTextFont(value) {
+    if (!value) return;
+    var builtin = FONTS.some(function(f) { return f.key===value; });
+    var custom = value.indexOf('uf:')===0;
+    var english = window.CETInkBeauty && CETInkBeauty.isReady(value);
+    if (english && state.editing && state.strokes.some(function(s){return s.type==='text'&&s.id===state.editing;})) { state.fontFamily=value; saveCfg(); applyStyleToEditing(); return; }
+    var inkMode=english && state.tool==='text';
+    if (!builtin && !custom) {
+      if (!readingFonts[value]) { toast('请先导入一个字体作为手写字形'); return; }
+      var record = readingFontFor(value);
+      state.bold = record.variant.indexOf('b')>=0; state.italic = record.variant.indexOf('i')>=0;
+    }
+    state.textFont = value; state.fontFamily = builtin || custom || english ? value : 'user'; if (inkMode) { state.beauty.font=value; closeEditor(); saveCfg(); buildBar(); return; } saveCfg();
+    var selects = document.querySelectorAll('.ik-text-font');
+    Array.prototype.forEach.call(selects, function(s) { s.value = builtin || custom ? value : (value === (reader.ref||'') ? 'user' : ''); });
+    if (state.drawing && reader.target) {
+      reader.ref = value;
+      loadReadingFont(value).then(function() {
+        if (reader.ref !== value) return;
+        if (state.tool === 'text' && state.handwriting) renderReader();
+        redraw(); saveStrokes(); refreshWriting();
+      }).catch(function() {
+        if (state.tool !== 'text' || !state.handwriting) applyStyleToEditing();
+        else toast('当前字体不包含手写所需字形，请重新选择');
+        redraw();
+      });
+    }
+    redraw(); saveStrokes();
+  }
+
+
+
+
+  function leafText(doc, strokes) {
+    var found = null;
+    strokes.forEach(function (s, i) {
+      if (s.key === doc.key && s.type !== 'text' && strokes[i + 1] && strokes[i + 1].type === 'text') found = strokes[i + 1];
+      if (s.type === 'text' && s.text && s.text.indexOf('hg:' + doc.key.slice(3)) >= 0) found = s;
+    });
+    return found;
+  }
+  function renderReader() {
+    var d = reader.target, ptr = reader.ptr;
+    if (!d || !ptr || state.strokes.indexOf(ptr) < 0) return;
+    var font = reader.ref || d.ref, t = state.strokes[state.strokes.indexOf(ptr) + 1];
+    if (!t || t.type !== 'text') return;
+    t.font = font; t.text = ''; t.x = d.x; t.y = d.y; t.size = state.fontSize;
+    t.bold = state.bold; t.italic = state.italic; t.underline = state.underline; t.color = state.color;
+    if (font.indexOf('hg:') === 0) {
+      // Model font: show a typeface proof while the chosen style is still applied to the new stroke.
+      var probe = { type: 'text', text: '中' + d.ref, font: font, size: state.fontSize, bold: state.bold, italic: state.italic };
+      d.size = Math.ceil(Math.max(glyphWidth(probe, probe.text), state.fontSize * 1.42) + 8); d.cell = 5;
+      d.cols = { x: 0, y: 0 }; reader.key = ptr.key = writeKey(d);
+      ptr.data = { id: d.id, x: d.x, y: d.y, size: d.size, cell: d.cell, cols: d.cols };
+      reader.strokes = []; reader.down = false; reader.pointer = null;
+      reader.loading = null;
+      var old = state.strokes[state.strokes.indexOf(ptr) + 2];
+      if (isIndexKey(old, ptr.key)) state.strokes.splice(state.strokes.indexOf(old), 1);
+    } else {
+      reader.key = ptr.key = writeKey(d);
+      ptr.data = { id: d.id, x: d.x, y: d.y, size: d.size, cell: d.cell, cols: d.cols };
+    }
+  }
+
+
 
   function escHTML(v) {
     return String(v == null ? '' : v)
@@ -98,9 +536,13 @@
     try {
       var c = JSON.parse(localStorage.getItem(K_CFG) || '{}');
       if (c.tool) state.tool = c.tool;
+      if (c.beauty && typeof c.beauty.brush==='string' && typeof c.beauty.font==='string') state.beauty=c.beauty;
       if (c.color) state.color = c.color;
       if (typeof c.size === 'number') state.size = c.size;
+      if (typeof c.handwriting === 'boolean') state.handwriting = c.handwriting;
       if (c.fontFamily) state.fontFamily = c.fontFamily;
+      if (isIndexKey({ type: 'inkhand-index', key: c.textFont || '' })) state.textFont = c.textFont;
+      else if (state.fontFamily !== 'user' && /^(hg:|uf:)/.test(state.fontFamily)) state.textFont = state.fontFamily;
       if (typeof c.fontSize === 'number') state.fontSize = c.fontSize;
       if (typeof c.bold === 'boolean') state.bold = c.bold;
       if (typeof c.italic === 'boolean') state.italic = c.italic;
@@ -112,10 +554,10 @@
   function saveCfg() {
     try {
       localStorage.setItem(K_CFG, JSON.stringify({
-        tool: state.tool, color: state.color, size: state.size,
-        fontFamily: state.fontFamily, fontSize: state.fontSize,
+        tool: state.tool, color: state.color, size: state.size, handwriting: state.handwriting,
+        fontFamily: state.fontFamily, textFont: state.textFont, fontSize: state.fontSize,
         bold: state.bold, italic: state.italic, underline: state.underline,
-        barFolded: state.barFolded, barPos: state.barPos
+        barFolded: state.barFolded, barPos: state.barPos, beauty: state.beauty
       }));
     } catch (e) { }
   }
@@ -152,9 +594,14 @@
   function switchScene(scene, detail) {
     detail = detail || '';
     if (scene === currentScene && detail === currentDetail) return;
+    if (reader.timer) clearTimeout(reader.timer);
+    reader.timer = null;
+    recognitionSeq++;
+    reader.job = 0; reader.down = false; reader.pointer = null; reader.pending = null;
+    reader.record = null; reader.target = null; reader.targetPtr = null; reader.ptr = null;
     currentScene = scene;
     currentDetail = detail;
-    if (!state.on) return;
+    if (!state.on) { redraw(); return; }
 
     // 先把画布擦干净，避免旧场景的批注残留
     try {
@@ -164,6 +611,9 @@
     } catch (e) { }
 
     state.strokes = loadStrokes();
+    reader.inkAt = 0;
+    reader.strokes = []; reader.key = '';
+    loadReading();
     state.wipeBackup = null;
     state.dragText = null;
     state.drawing = false;
@@ -176,7 +626,9 @@
   function loadStrokes() {
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
-      return Array.isArray(all[pageKey()]) ? all[pageKey()] : [];
+      return Array.isArray(all[pageKey()]) ? all[pageKey()].filter(function (s) {
+        return s && (s.type === 'beauty' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || typeof s.tool === 'string' && Array.isArray(s.pts));
+      }) : [];
     } catch (e) { return []; }
   }
   function saveStrokes() {
@@ -186,6 +638,41 @@
       localStorage.setItem(K_INK, JSON.stringify(all));
     } catch (e) { }
   }
+  function readStore() {
+    try { var v = JSON.parse(localStorage.getItem(K_READING) || '{}'); return v && typeof v === 'object' ? v : {}; }
+    catch (e) { return {}; }
+  }
+  function saveReading(value) {
+    var all = readStore();
+    if (value && value.font) all.fonts = value.font;
+    all[pageKey()] = value && value.state;
+    all.v = 2;
+    try { localStorage.setItem(K_READING, JSON.stringify(all)); } catch (e) { }
+  }
+  function loadReading() {
+    var all = readStore(), saved = all[pageKey()];
+    if (all.font && typeof all.font === 'object') {
+      Object.keys(all.font).forEach(function (k) {
+        var v = all.font[k];
+        if (v && typeof v.family === 'string' && v.family.indexOf('uf:UserFont_') === 0 && /^(0|b|i|bi)$/.test(v.variant || '')) {
+          readingFonts[k] = {
+            id: k, family: v.family, variant: v.variant || '0', weight: v.bold ? 700 : 400, style: v.italic ? 'italic' : 'normal',
+            owner: v.owner || '', custom: !!v.owner, label: v.label || ''
+          };
+        }
+      });
+    }
+    if (saved && Array.isArray(saved.strokes) && saved.strokes.length) {
+      reader.ref = saved.target.ref || '';
+      reader.strokes = saved.strokes || [];
+      reader.key = saved.target.key || '';
+      reader.pending = saved.pending && saved.target.x != null ? {
+        x:Number(saved.target.x) || 0, y:Number(saved.target.y) || 0
+      } : null;
+    }
+  }
+
+
 
   function toolDef() {
     for (var i = 0; i < TOOLS.length; i++) {
@@ -409,7 +896,9 @@
 
   /** 组装 canvas 的 font 字符串 */
   function textFont(t) {
-    var css = (typeof fontCssOf === 'function') ? fontCssOf(t.font) : FONTS[0].css;
+    if (t.font === 'user') return glyphFont(t);
+    if (t.font && (t.font.indexOf('hg:') === 0 || window.CETInkBeauty && CETInkBeauty.isReady(t.font))) return t.size + 'px ' + fontCssOf(t.font);
+    var css = fontCssOf(t.font);
     return (t.italic ? 'italic ' : '') + (t.bold ? 'bold ' : '') + t.size + 'px ' + css;
   }
 
@@ -435,6 +924,7 @@
       if (m > maxW) maxW = m;
     }
     ctx.restore();
+    if (window.CETInkBeauty && CETInkBeauty.isReady(t.font)) maxW = Math.max(maxW, .55 * t.size * Array.from(t.text).length);
     return { w: Math.ceil(maxW) + 4, h: lines.length * textLineHeight(t) + 4 };
   }
 
@@ -442,6 +932,7 @@
   function drawText(t) {
     var ctx = state.ctx;
     if (!ctx || !t.text) return;
+    if (t.font === 'user') { drawGlyphText(t); return; }
     var lh = textLineHeight(t);
     var lines = textLines(t);
 
@@ -485,7 +976,32 @@
 
   /* ---------------- 编辑框 ---------------- */
 
+  function openEnglishEditor(t) {
+    closeEditor();state.editing=t.id;
+    var layer=document.getElementById('inkLayer'),wrap=document.createElement('div');
+    wrap.id='inkTextEditor';wrap.className='ink-text-editor';wrap.style.position='absolute';wrap.style.left=t.x+'px';wrap.style.top=t.y+'px';
+    var ta=document.createElement('textarea');ta.className='ink-text-area';ta.value=t.text||'';
+    ta.style.font=t.size+'px '+CETInkBeauty.fontCss(t.font||'cedarville-cursive');ta.style.color=t.color;
+    wrap.appendChild(ta);layer.appendChild(wrap);
+    ta.addEventListener('input',function(){t.text=ta.value;redraw();});
+    ta.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Escape'||(e.key==='Enter'&&(e.ctrlKey||e.metaKey)))ta.blur();});
+    ta.addEventListener('blur',function(){state.editing=null;saveStrokes();closeEditor();redraw();});
+    ta.addEventListener('pointerdown',function(e){e.stopPropagation();});
+    requestAnimationFrame(function(){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);});
+  }
+  function addEnglishText(x,y) {
+    var t=state.strokes.filter(function(s){return s.type==='text'&&s.english;}).pop();
+    if(t){t.x=x;t.y=y;redraw();saveStrokes();openEnglishEditor(t);}else{
+      t={id:newTextId(),type:'text',english:true,x:x,y:y,text:'English handwriting',font:state.beauty.font,brush:state.beauty.brush,size:fontSizePx(),color:state.color};
+      state.strokes.push(t);openEnglishEditor(t);
+    }
+  }
   function openEditor(t) {
+    if (t.font==='user' && (t.text.indexOf('CEDAR ENGLISH')>=0 || t.text.indexOf('REENIE ENGLISH')>=0)) { state.fontFamily=t.font; applyStyleToEditing(); return; }
+    if (t.font === 'user') {
+      if (!state.onDevice && !(reader.inkAt && Date.now() - reader.inkAt < 2400)) return;
+      setReaderMode(false); openEditor(fossilize(t));
+    }
     closeEditor();
     state.editing = t.id;
 
@@ -590,13 +1106,14 @@
 
   /** 新建文字块 */
   function createText(x, y) {
+    if (state.handwriting) { createWriting(x, y); return null; }
     var t = {
       type: 'text',
       id: newTextId(),
       x: x, y: y,
       text: '',
       color: state.color,
-      font: state.fontFamily,
+      font: state.textFont,
       size: fontSizePx(),
       bold: state.bold,
       italic: state.italic,
@@ -623,14 +1140,15 @@
     if (idx < 0) return;
     var t = state.strokes[idx];
     t.color = state.color;
-    t.font = state.fontFamily;
+    if (state.tool === 'text' && state.handwriting) return;
+    t.font = state.textFont;
     t.size = state.fontSize;
     t.bold = state.bold;
     t.italic = state.italic;
     t.underline = state.underline;
 
     // 同步编辑框样式
-    var ta = document.querySelector('#inkTextEditor .ink-text-area');
+    var ta = document.querySelector('#inkTextEditor .ink-text-area'); t.brush=state.beauty.brush;
     if (ta) {
       ta.style.font = textFont(t);
       ta.style.color = t.color;
@@ -698,14 +1216,23 @@
 
     // 1. 先画不透明笔（钢笔/铅笔/橡皮）+ 文字块
     state.strokes.forEach(function (s) {
-      if (s.type === 'text') { drawText(s); return; }
+      if (s.type === 'beauty' && s.brush !== 'eraser') { if (window.CETInkBeauty) CETInkBeauty.path(ctx,s,s.w,false); return; }
+      if (s.type === 'beauty' && s.brush === 'eraser') {ctx.save();ctx.globalCompositeOperation='destination-out';CETInkBeauty.path(ctx,s,s.w*2.1,false);ctx.restore();return;}
+      if (s.type === 'text' && s.english) {ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.font=s.size+'px '+CETInkBeauty.fontCss(s.font||'cedarville-cursive');ctx.fillStyle=s.color;ctx.textBaseline='top';ctx.fillText(s.text,s.x,s.y);ctx.restore();return;}
+      if (s.type === 'text') { drawText(s); return;}
+      if (false) return;
+      if (false) {
+        if (s.recognition === 'ink') drawRawInk(s);
+        return;
+      }
+      if (s.type === 'inkhand-index') return;
       if (s.alpha >= 1) drawStroke(s);
     });
 
     // 2. 半透明笔：按 tool+color 分组
     var groups = {};
     state.strokes.forEach(function (s) {
-      if (s.type === 'text') return;
+      if (s.type === 'beauty' || s.type === 'text' || s.type === 'inkhand' || s.type === 'inkhand-index') return;
       if (s.alpha >= 1) return;
       var key = s.tool + '|' + s.color;
       if (!groups[key]) {
@@ -826,6 +1353,13 @@
     var t = toolDef();
     state.drawing = true;
     state.last = pos(e);
+    if ((state.tool === 'text' || state.tool === 'eraser') && window.CETInkBeauty) {
+      var ink=CETInkBeauty.begin(state.last,e.pressure,e.timeStamp);
+      ink.id='beauty-'+(++textSeq);ink.brush=state.beauty.brush;ink.color=state.color;
+      ink.w=22*([.68,1,1.4][state.size]||1);ink.alpha=1;ink.pointer=e.pointerId;
+      state.strokes.push(ink);state.lastInk=ink;redraw();
+      return;
+    }
     state.strokes.push({
       tool: t.key,
       color: state.color,
@@ -842,6 +1376,19 @@
     var p = pos(e);
     var s = state.strokes[state.strokes.length - 1];
     if (!s) return;
+    if (s.type === 'beauty') {
+      if (e.pointerId !== s.pointer) return;
+      var rect=state.canvas.getBoundingClientRect();
+      // Coalesced pen events retain fine curves on a 120Hz stylus.
+      var events=e.nativeEvent && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
+      if (!events || !events.length) events=[e];
+      for (var k=0;k<events.length;k++) {
+        var em=events[k], pp=em.pressure;
+        if (em.pointerType==='touch' && !(e.nativeEvent&&e.nativeEvent.pressure>0)) pp=.46;
+        CETInkBeauty.add(s,[em.clientX-rect.left,em.clientY-rect.top],pp,em.timeStamp||e.timeStamp);
+      }
+      redraw(); state.last=pos(e); return;
+    }
     s.pts.push(p);
 
     if (s.alpha >= 1) {
@@ -866,6 +1413,7 @@
 
   function endStroke() {
     if (!state.drawing) return;
+    if (state.lastInk && state.lastInk.type==='beauty') { CETInkBeauty.finish(state.lastInk); redraw(); state.lastInk=null; }
     state.drawing = false;
     state.last = null;
     saveStrokes();
@@ -899,13 +1447,14 @@
     var bar = box.bar;
     if (!bar) return;
     try { bar.classList.add('polished'); } catch (e) { }
+    var barWasFolded = bar.classList.contains('ik-folded');
 
     var h = '';
 
     /* 拖动把手 + 收起按钮 */
     h += '<div class="ik-head" data-ik-drag="1">';
     h += '<span class="ik-grip" title="拖动移动">⠿</span>';
-    h += '<span class="ik-title">批注</span>';
+    h += '<span class="ik-title">手写美化</span>';
     h += '<button type="button" class="ik-fold" data-ik-act2="fold" title="收起 / 展开">－</button>';
     h += '</div>';
 
@@ -933,11 +1482,15 @@
     h += '</div>';
 
     /* 字体面板（文字工具时才显示） */
-    h += '<div class="ik-font" id="ikFontPanel"' + (state.tool === 'text' ? '' : ' hidden') + '>';
-    h += '<select class="ik-font-sel" id="ikFontFamily" aria-label="字体">';
+    var chosen = [state.color, state.fontSize, state.bold, state.italic, state.underline].join(',');
+    /* Both editor panels stay mounted; only visibility switches. Replacing hidden
+       form controls while handling their click cancels the native button action. */
+    h += '<div class="ik-font" id="ikFontPanel" hidden>';
+    h += '<select class="ik-font-sel ik-text-font" id="ikFontFamily" aria-label="批注字体">';
+    h += '<option value="user"' + (state.textFont === 'user' ? ' selected' : '') + '>手写字体</option>';
     FONTS.forEach(function (f) {
       h += '<option value="' + f.key + '"'
-        + (f.key === state.fontFamily ? ' selected' : '')
+        + (f.key === state.textFont ? ' selected' : '')
         + ' style="font-family:' + f.css + '">' + f.name + '</option>';
     });
     var ufs = (typeof CustomFonts !== 'undefined') ? CustomFonts.all() : [];
@@ -946,16 +1499,14 @@
       ufs.forEach(function (u) {
         var v = 'uf:' + u.family;
         h += '<option value="' + v + '"'
-          + (v === state.fontFamily ? ' selected' : '')
+          + (v === state.textFont ? ' selected' : '')
           + ' style="font-family:\'' + u.family + '\'">' + escHTML(u.name) + '</option>';
       });
       h += '</optgroup>';
     }
     h += '</select>';
     h += '<button type="button" class="ik-fmt ik-import" data-ik-act2="importFont" title="导入字体文件（.ttf / .otf / .woff）">+</button>';
-    if (state.fontFamily && state.fontFamily.indexOf('uf:') === 0) {
-      h += '<button type="button" class="ik-fmt ik-delfont" data-ik-act2="delFont" title="删除这个字体">−</button>';
-    }
+    h += '<button type="button" class="ik-fmt ik-delfont" data-ik-act2="delFont" title="删除当前字形字体"' + (readingFontFor(state.textFont).custom ? '' : ' hidden') + '>−</button>';
     h += '<input type="file" id="ikFontFile" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" hidden>';
     h += '<select class="ik-font-size" id="ikFontSize" aria-label="字号">';
     [12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48].forEach(function (n) {
@@ -965,9 +1516,21 @@
     h += '<button type="button" class="ik-fmt' + (state.bold ? ' on' : '') + '" data-ik-fmt="bold" title="粗体"><b>B</b></button>';
     h += '<button type="button" class="ik-fmt' + (state.italic ? ' on' : '') + '" data-ik-fmt="italic" title="斜体"><i>I</i></button>';
     h += '<button type="button" class="ik-fmt' + (state.underline ? ' on' : '') + '" data-ik-fmt="underline" title="下划线"><u>U</u></button>';
-    h += '</div>';
+        h += '</div>';
 
-    /* 第 2 行：工具 + 操作（同一行，可横向滚动） */
+    if (state.tool === 'text') {
+      h += '<div class="ik-brush-panel" id="ikBeautyPanel">';
+      h += '<span class="ik-write-label">手写笔触</span><select id="ikBrushStyle" class="ik-font-sel" aria-label="手写笔触">';
+      ['ballpoint','fountain','pencil'].forEach(function (key) {
+        h += '<option value="' + key + '"' + (state.beauty.brush===key ? ' selected' : '') + '>' + CETInkBeauty.styles[key].name + '</option>';
+      });
+      h += '</select><span class="ik-write-label ik-brush-ink-label">英文墨迹</span>';
+      h += '<select id="ikInkFont" class="ik-font-sel" aria-label="英文墨迹"><option value="none">随笔形状</option>';
+      CETInkBeauty.forms.forEach(function (pack) {
+        h += '<option value="' + pack[0] + '"' + (state.beauty.font===pack[0] ? ' selected' : '') + '>' + CETInkBeauty.caps[pack[0]] + '</option>';
+      });
+      h += '</select></div>';
+    }
     h += '<div class="ik-tools">';
     TOOLS.forEach(function (t) {
       h += '<button type="button" class="ik-tool' + (state.tool === t.key ? ' on' : '') + '"'
@@ -987,11 +1550,49 @@
 
     h += '</div>';  /* ik-body */
 
+    if (barWasFolded !== state.barFolded) h = h.replace(' class="ik-bar polished"', ' class="ik-bar polished ik-folded"');
     bar.innerHTML = h;
+    // Keep the brush selector in the body, not in the old OCR-only font row.
+    var picker = document.createElement('div');
+    picker.className = 'ik-beauty-controls';
+    picker.setAttribute('aria-label', '手写美化选项');
+    ['ballpoint','fountain','pencil'].forEach(function (brush) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ik-beauty-option' + (state.beauty.brush === brush ? ' on' : '');
+      button.textContent = CETInkBeauty.styles[brush].name;
+      button.addEventListener('click', function () {
+        state.beauty.brush = brush;
+        saveCfg();
+        Array.prototype.forEach.call(picker.querySelectorAll('.ik-beauty-option'), function (b) {
+          b.classList.toggle('on', b === button);
+        });
+      });
+      picker.appendChild(button);
+    });
+    var letters = picker.appendChild(document.createElement('select'));
+    letters.className = 'ik-ink-font';
+    letters.setAttribute('aria-label', '英文墨迹形状');
+    [['none','随笔形状'],['cedarville-cursive','Cedarville 连笔'],['reenie-beanie','Reenie 轻笔']]
+      .forEach(function (entry) {
+        var option = document.createElement('option');
+        option.value = entry[0]; option.textContent = entry[1];
+        letters.appendChild(option);
+      });
+    letters.value = state.beauty.font;
+    letters.addEventListener('change', function () {
+      state.beauty.font = letters.value;
+      state.strokes.forEach(function (s) { if (s.english) s.font = letters.value; });
+      saveCfg(); redraw(); saveStrokes();
+    });
+    var tools = bar.querySelector('.ik-tools');
+    if (tools) tools.before(picker);
+    picker.hidden = state.tool !== 'text';
 
     /* 恢复折叠 / 位置 */
     applyBarState(bar);
     bindBar();
+    applyReaderUI();
   }
 
   function iconSVG(key) {
@@ -1182,21 +1783,24 @@
       });
     }
 
+    var brushSelect=bar.querySelector('#ikBrushStyle');
+    if (brushSelect) brushSelect.addEventListener('change',function () {
+      state.beauty.brush=brushSelect.value;saveCfg();
+    });
+    var inkSelect=bar.querySelector('#ikInkFont');
+    if (inkSelect) inkSelect.addEventListener('change',function () {
+      state.beauty.font=inkSelect.value;saveCfg();
+    });
     // 字体下拉
-    var fSel = bar.querySelector('#ikFontFamily');
-    if (fSel) {
-      fSel.addEventListener('change', function () {
-        state.fontFamily = fSel.value;
-        saveCfg();
-        applyStyleToEditing();
-      });
-    }
+    Array.prototype.forEach.call(bar.querySelectorAll('.ik-text-font'), function (sel) {
+      sel.addEventListener('change', function () { selectTextFont(sel.value); });
+    });
     var sSel = bar.querySelector('#ikFontSize');
     if (sSel) {
       sSel.addEventListener('change', function () {
         state.fontSize = Number(sSel.value) || 20;
         saveCfg();
-        applyStyleToEditing();
+        if (state.tool === 'text' && state.handwriting) selectTextFont(state.textFont); else applyStyleToEditing();
       });
     }
 
@@ -1209,12 +1813,18 @@
         if (!f) return;
         var tip = document.getElementById('toast');
         if (tip) { tip.textContent = '正在导入字体…'; tip.hidden = false; }
+        var importing = state.tool === 'text' && state.handwriting;
         CustomFonts.importFile(f).then(function (rec) {
-          state.fontFamily = 'uf:' + rec.family;
-          saveCfg();
-          buildBar();
-          var fp = document.getElementById('ikFontPanel');
-          if (fp) fp.hidden = (state.tool !== 'text');
+          if (importing) {
+            registerReadingFonts(rec, state.bold, state.italic);
+            state.textFont = 'UserFont_' + rec.family + '.' + ((state.bold ? 'b' : '0') + (state.italic ? 'i' : '0'));
+            state.fontFamily = 'uf:' + rec.family; saveCfg(); buildBar();
+            selectTextFont(state.textFont);
+          } else {
+            state.fontFamily = 'uf:' + rec.family;
+            state.textFont = state.fontFamily; saveCfg();
+            buildBar();
+          }
           toast('已导入：' + rec.name);
         }).catch(function (err) {
           toast('导入失败：' + (err && err.message ? err.message : '未知'));
@@ -1257,14 +1867,20 @@
 
       // 删除当前导入字体
       if (t.getAttribute('data-ik-act2') === 'delFont') {
-        var key = state.fontFamily || '';
-        if (key.indexOf('uf:') !== 0) return;
-        var fam = key.slice(3);
+        var reading = state.tool === 'text' && state.handwriting;
+        var rfont = reading ? readingFontFor(reader.ref || state.textFont) : null;
+        var key = reading ? rfont.id : state.fontFamily;
+        if (reading ? !rfont.custom : key.indexOf('uf:') !== 0) return;
+        var fam = reading ? rfont.family : key.slice(3);
         var hit = CustomFonts.all().filter(function (u) { return u.family === fam; })[0];
         if (!hit) return;
-        if (!window.confirm('删除字体「' + hit.name + '」？已用它写过的文字会显示为默认字体。')) return;
+        if (!window.confirm('删除字体「' + hit.name + '」？已写过的文字仍会保留。')) return;
         CustomFonts.removeFont(hit.id).then(function () {
-          state.fontFamily = 'system';
+          if (reading) {
+            state.textFont = 'system'; state.fontFamily = 'system';
+            Object.keys(readingFonts).forEach(function (id) { if (readingFonts[id].family === fam) { delete readingFonts[id]; if (reader.ref === id) reader.ref = 'system'; } });
+            saveReading({ font: readingFonts });
+          } else state.fontFamily = 'system';
           saveCfg();
           buildBar();
           var fp = document.getElementById('inkFontPanel');
@@ -1278,11 +1894,23 @@
       // 粗体 / 斜体 / 下划线
       var fmt = t.getAttribute('data-ik-fmt');
       if (fmt) {
+        if (state.tool === 'text' && state.handwriting) {
+          var current = readingFontFor(reader.ref || state.textFont);
+          if (current.custom) {
+            state[fmt] = !state[fmt];
+            var nextVariant = current.family + '.' + ((state.bold ? 'b' : '0') + (state.italic ? 'i' : '0'));
+            if (!readingFonts[nextVariant] && findReadingFace(current.id)) { registerReadingFonts(findReadingFace(current.id), state.bold, state.italic); }
+            state.textFont = nextVariant; saveCfg(); selectTextFont(nextVariant); buildBar(); return;
+          }
+        }
         state[fmt] = !state[fmt];
         t.classList.toggle('on', state[fmt]);
         saveCfg();
-        applyStyleToEditing();
+        if (state.tool === 'text') selectTextFont(state.textFont); else applyStyleToEditing();
         return;
+      }
+      if (t.hasAttribute('data-ik-hand')) {
+        setReaderMode(!state.handwriting); buildBar(); return;
       }
 
       var c = t.getAttribute('data-ik-color');
@@ -1303,30 +1931,37 @@
       }
       var tl = t.getAttribute('data-ik-tool');
       if (tl) {
+        if (state.tool === 'text' && state.handwriting && reader.target) finishWriting(true);
         state.tool = tl; saveCfg();
         Array.prototype.forEach.call(bar.querySelectorAll('.ik-tool'), function (b) {
           b.classList.toggle('on', b.getAttribute('data-ik-tool') === tl);
         });
-        // 字体面板只在文字工具时出现
-        var fp = bar.querySelector('#ikFontPanel');
-        if (fp) fp.hidden = (tl !== 'text');
-        var cv = state.canvas;
-        if (cv) {
-          cv.style.cursor = (tl === 'eraser') ? 'cell'
-            : (tl === 'text' ? 'text' : 'crosshair');
-        }
+        var title = bar.querySelector('.ik-title');
+        if (title) title.textContent = '手写美化';
+        setReader(true);
         if (tl !== 'text') closeEditor();
         return;
       }
       var act = t.getAttribute('data-ik-act');
+      if (act === 'beautyPolish') {
+        state.tool='pen';state.drawing=false;state.dragText=null;
+        saveCfg();buildBar();redraw();toast('已应用手写美化');
+        return;
+      }
       if (act === 'wipe') {
         // 清屏：立刻清掉整页，不弹确认；保留一份以便撤销
         if (!state.strokes.length) {
           toast('当前没有内容');
           return;
         }
+        if (reader.timer) clearTimeout(reader.timer);
+        reader.timer = null; recognitionSeq++; reader.job = 0; reader.down = false;
+        reader.record = null; reader.pending = null;
+        if (reader.timer) clearTimeout(reader.timer);
+        reader.timer = null; recognitionSeq++; reader.job = 0; reader.record = null; reader.pending = null;
         state.wipeBackup = state.strokes.slice();
         state.strokes = [];
+        reader.strokes = []; reader.target = null; saveReading({ state: {} });
         redraw();
         saveStrokes();
         toast('已清屏（可点撤销恢复）');
@@ -1341,7 +1976,15 @@
           return;
         }
         if (state.strokes.length) {
-          state.strokes.pop();
+          if (reader.timer) clearTimeout(reader.timer);
+          reader.timer = null; recognitionSeq++; reader.job = 0; reader.down = false;
+          while (state.strokes.length) {
+            var last = state.strokes.pop();
+            if (last.type === 'text') { state.strokes.pop(); break; }
+            if (isIndexKey(last)) { last = state.strokes.pop(); if (last && last.type === 'text') { state.strokes.pop(); break; } }
+            if (!last || last.type === 'inkhand' || last.type === 'beauty') break;
+          }
+          reader.strokes = []; reader.target = null; reader.record = null; reader.pending = null;
           redraw();
           saveStrokes();
         } else {
@@ -1350,8 +1993,10 @@
       } else if (act === 'clear') {
         if (!state.strokes.length) return;
         if (window.confirm('清空本页所有批注？')) {
+          if (reader.timer) clearTimeout(reader.timer);
+          recognitionSeq++; reader.job = 0; reader.record = null; reader.pending = null; reader.target = null;
           state.strokes = [];
-          state.wipeBackup = null;
+          state.wipeBackup = null; saveReading({state:{}});
           redraw();
           saveStrokes();
         }
@@ -1396,6 +2041,10 @@
       // 首次打开时先确定当前场景，保证读对那一组批注
       if (!currentScene) currentScene = detectScene();
       state.strokes = loadStrokes();
+      recognitionSeq++; reader.inkAt = 0; reader.down = false; reader.pointer = null;
+      reader.strokes = []; reader.key = ''; reader.target = null; reader.busy = false;
+      reader.record = null; reader.pending = null; reader.job = 0;
+      loadReading();
       redraw();
       bindCanvasEvents();
 
@@ -1403,8 +2052,6 @@
       try {
         CustomFonts.restore().then(function () {
           buildBar();
-          var fp = document.getElementById('ikFontPanel');
-          if (fp) fp.hidden = (state.tool !== 'text');
         }).catch(function () { });
       } catch (e) { }
 
@@ -1414,6 +2061,9 @@
       bar.hidden = true;
       document.body.classList.remove('ink-on');
       state.drawing = false;
+      recognitionSeq++;
+      if (reader.timer) clearTimeout(reader.timer);
+      reader.timer = null; reader.job = 0; reader.down = false; reader.pointer = null;
     }
 
     // 同步顶栏按钮状态
@@ -1477,6 +2127,7 @@
 
     // 输入类：聚焦
     var tag = (target.tagName || '').toUpperCase();
+    if (target.closest && target.closest('#inkBar')) { target.click(); return; }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
       try { target.focus(); } catch (e) { }
       if (tag === 'SELECT') {
@@ -1523,17 +2174,30 @@
 
       e.preventDefault();
       var cp = canvasPos(e);
+      if (false) {
+        reader.inkAt = Date.now();
+        cv.setPointerCapture(e.pointerId);
+        var startResult = startReader(e);
+        if (!reader.down) reader.error = true;
+        return;
+      }
 
       // 文字工具
       if (state.tool === 'text') {
+        if(CETInkBeauty.isReady(state.beauty.font)){cv.setPointerCapture(e.pointerId);addEnglishText(cp[0],cp[1]);return;}
+        // Existing typed text remains available for editing/pointer drags.
         var hit = hitText(cp[0], cp[1]);
-        if (hit) {
-          // 点到已有文字 → 编辑
-          openEditor(hit);
-        } else {
-          // 空白处 → 新建
-          createText(cp[0], cp[1]);
+        if (hit && hit.font === 'user' && (hit.text.indexOf('hg:')>=0 || hit.text.indexOf('uf:')>=0)) {
+          state.dragText={t:hit,dx:cp[0]-hit.x,dy:cp[1]-hit.y};cv.setPointerCapture(e.pointerId);return;
         }
+        if (hit && hit.text) {
+          var mine=CETInkBeauty.forms.some(function (pack) {return pack[0]===hit.font;});
+          if (!mine && hit.x<=cp[0] && cp[0]<=hit.x+hit.w && hit.y<=cp[1]&&cp[1]<=hit.y+hit.size*1.45) {
+            openEditor(hit);return;
+          }
+        }
+        cv.setPointerCapture(e.pointerId);
+        startStroke(e);
         return;
       }
 
@@ -1549,6 +2213,12 @@
       startStroke(e);
     });
     cv.addEventListener('pointermove', function (e) {
+      if (state.drawing && state.lastInk && state.lastInk.type==='beauty' && e.pointerId===state.lastInk.pointer) {
+        e.preventDefault();moveStroke(e);return;
+      }
+      if (false) {
+        e.preventDefault(); moveReader(e); return;
+      }
       // 拖动文字块
       if (state.dragText) {
         e.preventDefault();
@@ -1565,6 +2235,7 @@
     });
     cv.addEventListener('pointerup', function (e) {
       e.preventDefault();
+      if (state.tool === 'text' && state.handwriting && reader.down && state.lastInk) { commitReader(); return; }
       if (state.dragText) {
         state.dragText = null;
         saveStrokes();
@@ -1572,8 +2243,8 @@
       }
       endStroke();
     });
-    cv.addEventListener('pointercancel', function () { endStroke(); });
-    cv.addEventListener('pointerleave', function () { endStroke(); });
+    cv.addEventListener('pointercancel', function () { if (reader.down) cancelReader(); endStroke(); });
+    cv.addEventListener('pointerleave', function () { if (reader.down) commitReader(); else endStroke(); });
 
     // 双击文字块 → 编辑
     cv.addEventListener('dblclick', function (e) {
@@ -1659,7 +2330,7 @@
       CustomFonts.restore().then(function () {
         buildBar();
         var bar = document.getElementById('inkBar');
-        if (bar) bar.hidden = true;
+        if (bar) bar.hidden = !state.on;
         bindBar();
         bindFab();
         // 若之前用的是导入字体，重建后确保它还选中
@@ -1690,8 +2361,9 @@
     });
   }
 
+  if(document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone',function(){if(state.ctx)redraw()});
   // 若 DOM 已就绪也补一次
   if (document.readyState !== 'loading') {
-    buildBar();
+    try { buildBar(); } catch (e) { }
   }
 })();
