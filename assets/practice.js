@@ -2855,6 +2855,7 @@
     var total = (paper.questions || []).length;
     var idx = Number(startIdx);
     if (!(idx >= 0 && idx < total)) idx = 0;
+    resetSheetFilter();
     ses = {
       p: paper.id, mode: mode, idx: idx, answers: {}, bands: {}, revealed: {},
       startedAt: Date.now(),
@@ -3197,6 +3198,7 @@
     specialPaper = paper;
     specialMeta = meta;
     wrongPaper = null;
+    resetSheetFilter();
     ses = {
       p: paper.id, mode: 'practice', idx: 0, answers: {}, bands: {}, revealed: {},
       startedAt: Date.now(), deadline: 0, spent: 0, tickAt: Date.now(),
@@ -3252,6 +3254,7 @@
     clearTimeout(ui.saveTimer);
     sessionDirty = false;
     wrongPaper = paper;
+    resetSheetFilter();
     ses = {
       p: paper.id, mode: 'practice', idx: 0, answers: {}, bands: {}, revealed: {},
       startedAt: Date.now(), deadline: 0, spent: 0, tickAt: Date.now(), wrongMode: true
@@ -5265,50 +5268,418 @@
   }
 
   /* ------------------------------ 答题卡 ------------------------------ */
+  /* 分区模型：
+   *   真题 / 解析  → 部分（写作/听力/阅读/翻译）→ 题型
+   *   专项          → 题型 → 来源场次（q.id 前缀 "原卷id#原题id"）
+   *   错题重练      → 来源卷 → 题型
+   * 分组键全部由 q.type / q.id 推导，不改题库 schema、会话与判分。
+   * 跳转仍使用原始索引 data-i，jump 处理不变。 */
   var sheetReturnFocus = null;
+  var sheetFilter = 'all';   // 'all' | 'todo' | 'wrong'，仅本次会话有效（不落盘）
+  var sheetModel = null;     // 当前弹层的分区模型
+  var sheetOpen = null;      // 本次弹层内手动展开/折叠：{ grpKey: bool }
+  var sheetScrollRaf = 0;
+
+  function resetSheetFilter() { sheetFilter = 'all'; }
+
+  function sheetKindOf(paper) {
+    if (paper && paper.__special) return 'special';
+    if (paper && paper.__wrong) return 'wrong';
+    return 'paper';
+  }
+
+  /** 虚拟卷（专项 / 错题重练）题目 id 形如 "原卷id#原题id" */
+  function sheetSourceKey(q) {
+    var s = String((q && q.id) || '');
+    var k = s.indexOf('#');
+    return k > 0 ? s.slice(0, k) : '';
+  }
+
+  function sheetShortPaperLabel(p) {
+    if (!p) return '';
+    var y = Number(p.year);
+    var ys = (y > 0 ? ('0' + (y % 100)).slice(-2) : '') + '年';
+    var lv = p.level === 'CET6' ? '六级' : '四级';
+    return ys + (Number(p.month) || '') + '月' + lv + '第' + (Number(p.set) || 1) + '套';
+  }
+
+  function sheetBankMap() {
+    var m = {};
+    if (bank && Array.isArray(bank.papers)) {
+      bank.papers.forEach(function (p) { if (p && p.id != null) m[String(p.id)] = p; });
+    }
+    return m;
+  }
+
+  function sheetItemDone(q) {
+    var a = ses.answers[q.id];
+    return X.isChoice(q) ? !!(a && a.picked) : !!(a && String(a.text || '').trim());
+  }
+
+  /** 与旧答题卡状态类完全同源：'' | 'done' | 'right' | 'wrong' */
+  function sheetItemState(q) {
+    if (ses.mode === 'analysis') return '';
+    var a = ses.answers[q.id];
+    if (ses.mode === 'practice' && ses.revealed[q.id]) {
+      if (X.isChoice(q)) return (a && a.picked === q.answer) ? 'right' : 'wrong';
+      return 'done';
+    }
+    return sheetItemDone(q) ? 'done' : '';
+  }
+
+  function buildSheetModel(paper) {
+    var qs = (paper && Array.isArray(paper.questions)) ? paper.questions : [];
+    var kind = sheetKindOf(paper);
+    var srcMap = kind === 'paper' ? null : sheetBankMap();
+    var srcLabel = {};
+    function sourceName(pid) {
+      if (Object.prototype.hasOwnProperty.call(srcLabel, pid)) return srcLabel[pid];
+      var p = srcMap ? srcMap[pid] : null;
+      srcLabel[pid] = p ? sheetShortPaperLabel(p) : ('来源卷 ' + (pid || '未知'));
+      return srcLabel[pid];
+    }
+    var model = { kind: kind, qs: qs, states: [], sections: [], total: qs.length, answered: 0, current: null };
+    var secMap = {};
+    function section(key, name) {
+      if (!secMap[key]) {
+        var s = { key: 's' + model.sections.length, name: name, groups: [], gmap: {}, total: 0, answered: 0, right: 0, wrong: 0 };
+        secMap[key] = s;
+        model.sections.push(s);
+      }
+      return secMap[key];
+    }
+    function group(sec, key, name) {
+      if (!sec.gmap[key]) {
+        var g = { key: sec.key + '-g' + sec.groups.length, name: name, items: [], total: 0, answered: 0, right: 0, wrong: 0 };
+        sec.gmap[key] = g;
+        sec.groups.push(g);
+      }
+      return sec.gmap[key];
+    }
+    qs.forEach(function (q, i) {
+      var info = X.infoOf(q);
+      var sec, grp;
+      if (kind === 'paper') {
+        var sg = info.group || '阅读';
+        sec = section(sg, sg);
+        grp = group(sec, String(q.type || info.label), info.short || info.label);
+      } else if (kind === 'special') {
+        sec = section(String(q.type || info.label), info.label);
+        var sp = sheetSourceKey(q);
+        grp = group(sec, sp || '_unknown', sourceName(sp));
+      } else {
+        var wp = sheetSourceKey(q);
+        sec = section(wp || '_unknown', sourceName(wp));
+        grp = group(sec, String(q.type || info.label), info.short || info.label);
+      }
+      var st = sheetItemState(q);
+      var done = ses.mode !== 'analysis' && sheetItemDone(q);
+      model.states[i] = st;
+      if (done) model.answered++;
+      grp.items.push(i); grp.total++;
+      sec.total++;
+      if (done) { grp.answered++; sec.answered++; }
+      if (st === 'right') { grp.right++; sec.right++; }
+      if (st === 'wrong') { grp.wrong++; sec.wrong++; }
+      if (i === ses.idx) model.current = { sec: sec, grp: grp };
+    });
+    if (!model.current && model.sections.length) {
+      var s0 = model.sections[0];
+      model.current = { sec: s0, grp: s0.groups[0] || null };
+    }
+    return model;
+  }
+
+  function sheetFilterAllowed(f) {
+    if (f === 'all' || f === 'todo') return true;
+    if (f === 'wrong') return !!(ses && ses.mode === 'practice' && !ses.wrongMode);
+    return false;
+  }
+
+  /** 按当前筛选返回可见分区 / 分组 / 题号索引 */
+  function sheetVisible(model, filter) {
+    var out = [];
+    model.sections.forEach(function (sec) {
+      var gs = [];
+      sec.groups.forEach(function (g) {
+        var items = [];
+        if (filter === 'all') items = g.items;
+        else {
+          g.items.forEach(function (i) {
+            var st = model.states[i];
+            if (filter === 'todo' && st === '') items.push(i);
+            else if (filter === 'wrong' && st === 'wrong') items.push(i);
+          });
+        }
+        if (items.length) gs.push({ grp: g, items: items });
+      });
+      if (gs.length) out.push({ sec: sec, groups: gs });
+    });
+    return out;
+  }
+
+  function sheetGroupDefaultOpen(model, grp) {
+    if (sheetFilter !== 'all') return true;          // 筛选结果全部展开，直接见匹配题号
+    if (model.kind === 'paper') return true;          // 真题 / 解析：全部展开
+    return !!(model.current && model.current.grp === grp);  // 专项 / 错题：仅当前组
+  }
+  function sheetGroupIsOpen(model, grp) {
+    if (sheetOpen && Object.prototype.hasOwnProperty.call(sheetOpen, grp.key)) return !!sheetOpen[grp.key];
+    return sheetGroupDefaultOpen(model, grp);
+  }
+  function sheetSetGroupOpen(grpKey, open) {
+    if (!sheetOpen) sheetOpen = {};
+    sheetOpen[grpKey] = !!open;
+  }
+
+  function sheetGroupMeta(grp, shown, filter) {
+    if (ses.mode === 'analysis') return '共 ' + grp.total + ' 题';
+    var s = filter === 'all'
+      ? ('已答 ' + grp.answered + '/' + grp.total)
+      : ('匹配 ' + shown + ' 题 · 共 ' + grp.total + ' 题');
+    if (ses.mode === 'practice') s += ' · 对 ' + grp.right + ' · 错 ' + grp.wrong;
+    return s;
+  }
+  function sheetSecMeta(sec, shown, filter) {
+    if (ses.mode === 'analysis') return '共 ' + sec.total + ' 题';
+    if (filter === 'all') return '共 ' + sec.total + ' 题 · 已答 ' + sec.answered;
+    return '显示 ' + shown + ' / 共 ' + sec.total + ' 题';
+  }
+
+  function sheetItemsHTML(model, items) {
+    var h = '';
+    items.forEach(function (i) {
+      var q = model.qs[i];
+      var st = model.states[i];
+      var cls = '';
+      if (ses.mode !== 'analysis' && st) cls = st === 'done' ? ' done' : (' ' + st);
+      if (i === ses.idx) cls += ' cur';
+      h += '<button type="button" class="snum' + cls + '" data-act="jump" data-i="' + i + '" title="' + esc(X.infoOf(q).label) + '">' + displayNo(q, i) + '</button>';
+    });
+    return h;
+  }
+
+  function sheetTabsHTML(model, vis) {
+    if (!vis.length) return '';
+    var h = '<nav class="sheet-tabs" aria-label="题目分区">';
+    vis.forEach(function (v) {
+      var on = !!(model.current && model.current.sec === v.sec);
+      h += '<button type="button" class="sheet-tab' + (on ? ' on' : '') + '" data-act="sheetTab" data-sec="' + v.sec.key + '" aria-current="' + (on ? 'true' : 'false') + '">' + esc(v.sec.name) + '</button>';
+    });
+    return h + '</nav>';
+  }
+
+  function sheetFiltersHTML() {
+    if (ses.mode === 'analysis') return '';
+    var opts = [['all', '全部'], ['todo', '未答']];
+    if (sheetFilterAllowed('wrong')) opts.push(['wrong', '错题']);
+    var h = '<div class="sheet-filters" role="group" aria-label="按作答状态筛选">';
+    opts.forEach(function (o) {
+      h += '<button type="button" class="sf-chip" data-act="sheetFilter" data-f="' + o[0] + '" aria-pressed="' + (sheetFilter === o[0] ? 'true' : 'false') + '">' + o[1] + '</button>';
+    });
+    return h + '</div>';
+  }
+
   function openSheet() {
     cancelAutoNext();
     var paper = currentPaper();
     if (!paper) return;
     sheetReturnFocus = document.activeElement;
+    if (sheetFilter !== 'all' && !sheetFilterAllowed(sheetFilter)) sheetFilter = 'all';
+    sheetModel = buildSheetModel(paper);
+    sheetOpen = null;
     el.sheet.innerHTML = sheetHTML(paper);
     el.sheet.hidden = false;
-    // 焦点移入弹层，键盘用户不会被留在身后的页面上
-    var first = el.sheet.querySelector('.snum.cur') || el.sheet.querySelector('button');
-    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { try { first.focus(); } catch (e2) { } } }
+    sheetAfterOpen();
   }
   function closeSheet() {
     var wasOpen = !el.sheet.hidden;
     el.sheet.hidden = true;
     el.sheet.innerHTML = '';
+    sheetModel = null;
+    sheetOpen = null;
     // 关闭后把焦点还给打开它的按钮
     if (wasOpen && sheetReturnFocus && document.contains(sheetReturnFocus)) {
       try { sheetReturnFocus.focus({ preventScroll: true }); } catch (e) { }
     }
     sheetReturnFocus = null;
   }
+  function sheetAfterOpen() {
+    var cur = el.sheet.querySelector('.snum.cur');
+    var scroll = el.sheet.querySelector('.sheet-scroll');
+    if (cur && scroll) {
+      var y = cur.offsetTop - Math.max(0, (scroll.clientHeight - cur.offsetHeight) / 2);
+      scroll.scrollTop = Math.max(0, y);
+    }
+    syncSheetActiveTab();
+    // 焦点移入弹层：优先当前题；被筛选隐藏时退到分区条 / 组头
+    var first = cur
+      || el.sheet.querySelector('.sheet-tab')
+      || el.sheet.querySelector('.sheet-grp-head')
+      || el.sheet.querySelector('.sf-chip')
+      || el.sheet.querySelector('button');
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { try { first.focus(); } catch (e2) { } } }
+  }
+
+  function sheetFindVisibleGroup(grpKey) {
+    var found = null;
+    sheetVisible(sheetModel, sheetFilter).forEach(function (v) {
+      v.groups.forEach(function (x) { if (x.grp.key === grpKey) found = x; });
+    });
+    return found;
+  }
+
+  /** 折叠时清空题号 DOM（不保留在 DOM 中，避免 Tab 焦点循环落到隐藏按钮） */
+  function sheetApplyGroupState(grpKey, open) {
+    if (!sheetModel) return;
+    var head = el.sheet.querySelector('.sheet-grp-head[data-grp="' + grpKey + '"]');
+    var body = el.sheet.querySelector('[data-grp-body="' + grpKey + '"]');
+    if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!body) return;
+    if (open) {
+      var x = sheetFindVisibleGroup(grpKey);
+      body.innerHTML = x ? sheetItemsHTML(sheetModel, x.items) : '';
+      body.hidden = !body.innerHTML;
+    } else {
+      body.hidden = true;
+      body.innerHTML = '';
+    }
+  }
+
+  function sheetToggleGroup(grpKey) {
+    if (!sheetModel || !grpKey) return;
+    var x = sheetFindVisibleGroup(grpKey);
+    if (!x) return;
+    var next = !sheetGroupIsOpen(sheetModel, x.grp);
+    sheetSetGroupOpen(grpKey, next);
+    sheetApplyGroupState(grpKey, next);
+  }
+
+  function paintSheet() {
+    var paper = currentPaper();
+    if (!paper || !sheetModel) return;
+    el.sheet.innerHTML = sheetHTML(paper);
+    var scroll = el.sheet.querySelector('.sheet-scroll');
+    if (scroll) scroll.scrollTop = 0;
+    syncSheetActiveTab();
+  }
+
+  function sheetSetFilter(f) {
+    if (!sheetFilterAllowed(f)) f = 'all';
+    sheetFilter = f;
+    sheetOpen = null;
+    paintSheet();
+    var chip = el.sheet.querySelector('.sf-chip[data-f="' + f + '"]');
+    if (chip) { try { chip.focus({ preventScroll: true }); } catch (e) { } }
+  }
+
+  function sheetSetActiveTab(secKey) {
+    var tabs = el.sheet.querySelectorAll('.sheet-tab');
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute('data-sec') === secKey;
+      if (on) tabs[i].classList.add('on'); else tabs[i].classList.remove('on');
+      tabs[i].setAttribute('aria-current', on ? 'true' : 'false');
+      if (on && tabs[i].parentNode) {
+        var bar = tabs[i].parentNode;
+        var tr = tabs[i].getBoundingClientRect(), br = bar.getBoundingClientRect();
+        var l = tr.left - br.left + bar.scrollLeft, r = l + tr.width;
+        if (l < bar.scrollLeft) bar.scrollLeft = l;
+        else if (r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = r - bar.clientWidth;
+      }
+    }
+  }
+
+  function syncSheetActiveTab() {
+    if (!sheetModel || el.sheet.hidden) return;
+    var scroll = el.sheet.querySelector('.sheet-scroll');
+    if (!scroll) return;
+    var secs = scroll.querySelectorAll('.sheet-sec');
+    if (!secs.length) return;
+    var y = scroll.scrollTop + 20;
+    var active = secs[0].getAttribute('data-sec');
+    for (var i = 0; i < secs.length; i++) {
+      if (secs[i].offsetTop <= y) active = secs[i].getAttribute('data-sec');
+    }
+    if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2) active = secs[secs.length - 1].getAttribute('data-sec');
+    sheetSetActiveTab(active);
+  }
+
+  function sheetOnTab(secKey) {
+    if (!sheetModel) return;
+    var model = sheetModel;
+    var vis = sheetVisible(model, sheetFilter);
+    var target = null;
+    for (var i = 0; i < vis.length; i++) { if (vis[i].sec.key === secKey) { target = vis[i]; break; } }
+    if (!target) return;
+    var anyOpen = false;
+    target.groups.forEach(function (x) { if (sheetGroupIsOpen(model, x.grp)) anyOpen = true; });
+    if (!anyOpen && target.groups.length) {
+      var gk = target.groups[0].grp.key;
+      sheetSetGroupOpen(gk, true);
+      sheetApplyGroupState(gk, true);
+    }
+    var scroll = el.sheet.querySelector('.sheet-scroll');
+    var secEl = scroll && scroll.querySelector('.sheet-sec[data-sec="' + secKey + '"]');
+    if (!scroll || !secEl) return;
+    var y = Math.max(0, secEl.offsetTop - 2);
+    var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // 跨分区距离大时直接定位，避免长距离平滑滚动导致「点了还在路上」
+    var far = Math.abs(y - scroll.scrollTop) > Math.max(600, Math.round(scroll.clientHeight * 1.5));
+    if (scroll.scrollTo) {
+      try { scroll.scrollTo({ top: y, behavior: (reduce || far) ? 'auto' : 'smooth' }); } catch (e) { scroll.scrollTop = y; }
+    } else {
+      scroll.scrollTop = y;
+    }
+    sheetSetActiveTab(secKey);
+    var focusEl = secEl.querySelector('.snum.cur') || secEl.querySelector('.sheet-grp-head');
+    if (focusEl) { try { focusEl.focus({ preventScroll: true }); } catch (e) { } }
+  }
+
+  // 滚动滚动区时同步高亮分区条（scroll 不冒泡，使用捕获阶段）
+  el.sheet.addEventListener('scroll', function (e) {
+    if (!e.target || !e.target.classList || !e.target.classList.contains('sheet-scroll')) return;
+    if (sheetScrollRaf) return;
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 60); };
+    sheetScrollRaf = raf(function () { sheetScrollRaf = 0; syncSheetActiveTab(); });
+  }, true);
+
   function sheetHTML(paper) {
     var qs = paper.questions;
     var analysis = ses.mode === 'analysis';
-    var answered = 0;
-    var h = '<div class="modal-card" role="dialog" aria-modal="true" aria-label="' + (analysis ? '题目导航' : '答题卡') + '">';
-    h += '<div class="modal-head"><b>' + (analysis ? '题目导航' : '答题卡') + '</b><button type="button" class="x" data-act="closeSheet" aria-label="关闭">×</button></div>';
-    h += '<div class="sheet">';
-    qs.forEach(function (q, i) {
-      var st = '';
-      if (!analysis) {
-        var a = ses.answers[q.id];
-        var done = X.isChoice(q) ? !!(a && a.picked) : !!(a && String(a.text || '').trim());
-        if (done) answered++;
-        if (ses.mode === 'practice' && ses.revealed[q.id]) {
-          st = X.isChoice(q) ? ((a && a.picked === q.answer) ? ' right' : ' wrong') : ' done';
-        } else if (done) {
-          st = ' done';
-        }
-      }
-      if (i === ses.idx) st += ' cur';
-      h += '<button type="button" class="snum' + st + '" data-act="jump" data-i="' + i + '" title="' + esc(X.infoOf(q).label) + '">' + displayNo(q, i) + '</button>';
-    });
+    var title = analysis ? '题目导航' : '答题卡';
+    var model = sheetModel || buildSheetModel(paper);
+    if (sheetFilter !== 'all' && !sheetFilterAllowed(sheetFilter)) sheetFilter = 'all';
+    var vis = sheetVisible(model, sheetFilter);
+    var h = '<div class="modal-card sheet-card" role="dialog" aria-modal="true" aria-label="' + title + '">';
+    h += '<div class="modal-head"><b>' + title + '</b><button type="button" class="x" data-act="closeSheet" aria-label="关闭">×</button></div>';
+    var tabs = sheetTabsHTML(model, vis);
+    var filters = sheetFiltersHTML();
+    if (tabs || filters) h += '<div class="sheet-tools">' + tabs + filters + '</div>';
+    h += '<div class="sheet-scroll">';
+    if (!vis.length) {
+      h += '<div class="sheet-empty"><p>当前筛选下没有题目</p><button type="button" class="btn ghost sm" data-act="sheetFilter" data-f="all">回到全部</button></div>';
+    } else {
+      vis.forEach(function (v) {
+        var shown = 0;
+        v.groups.forEach(function (x) { shown += x.items.length; });
+        h += '<section class="sheet-sec" data-sec="' + v.sec.key + '">';
+        h += '<div class="sheet-sec-head"><span class="sheet-sec-name">' + esc(v.sec.name) + '</span>'
+          + '<span class="sheet-sec-meta">' + esc(sheetSecMeta(v.sec, shown, sheetFilter)) + '</span></div>';
+        v.groups.forEach(function (x) {
+          var g = x.grp, open = sheetGroupIsOpen(model, g);
+          var bodyId = 'sheet-body-' + g.key;
+          h += '<div class="sheet-grp">';
+          h += '<button type="button" class="sheet-grp-head" data-act="sheetGrp" data-grp="' + g.key + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="' + bodyId + '">'
+            + '<span class="sgh-name">' + esc(g.name) + '</span>'
+            + '<span class="sgh-meta">' + esc(sheetGroupMeta(g, x.items.length, sheetFilter)) + '</span>'
+            + '<span class="sgh-arrow" aria-hidden="true"></span></button>';
+          h += '<div class="sheet sheet-grp-body" id="' + bodyId + '" data-grp-body="' + g.key + '"' + (open ? '' : ' hidden') + '>'
+            + (open ? sheetItemsHTML(model, x.items) : '') + '</div>';
+          h += '</div>';
+        });
+        h += '</section>';
+      });
+    }
     h += '</div>';
     if (analysis) {
       h += '<div class="sheet-legend"><span>解析模式不用作答，点题号可直接跳到想看的题，全部题目都展示答案与解析</span></div>';
@@ -5322,7 +5693,7 @@
     } else {
       h += '<div class="sheet-legend"><span><i style="background:#DDEDE3;border-color:#AFCABA"></i>已作答</span><span><i></i>未作答</span><span>点击题号可跳转</span></div>';
     }
-    h += '<div class="modal-foot"><span class="sheet-info">已答 ' + answered + ' / ' + qs.length + '</span>';
+    h += '<div class="modal-foot"><span class="sheet-info">已答 ' + model.answered + ' / ' + qs.length + '</span>';
     h += '<button type="button" class="btn primary" data-act="finish">' + (ses.mode === 'mock' ? '交卷' : '完成练习') + '</button></div>';
     h += '</div>';
     return h;
@@ -6141,6 +6512,9 @@
     var t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t || !ses) return;
     var act = t.getAttribute('data-act');
+    if (act === 'sheetGrp') { sheetToggleGroup(t.getAttribute('data-grp')); return; }
+    if (act === 'sheetFilter') { sheetSetFilter(t.getAttribute('data-f')); return; }
+    if (act === 'sheetTab') { sheetOnTab(t.getAttribute('data-sec')); return; }
     if (act === 'exit') askExit();
     else if (act === 'sheet') openSheet();
     else if (act === 'closeSheet') closeSheet();
