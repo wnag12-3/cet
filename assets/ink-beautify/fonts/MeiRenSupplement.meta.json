@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "original": "MeiRenDeZi-2.ttf",
+  "originalSha256": "a5ad1d154aca4dac86c57d0f2ad6e9390555eec642bf9d7aa79c9e3b173d7949",
+  "originalCharacters": 14963,
+  "originalGlyphCount": 15563,
+  "families": [
+    {
+      "file": "workbench-safe.otf",
+      "family": "CET MeiRen Supplement",
+      "characters": "权术极构材杜林杆"
+    },
+    {
+      "file": "draft-refined.otf",
+      "family": "CET MeiRen Draft",
+      "characters": "明杆材杜"
+    }
+  ],
+  "note": "试用补字；从已提供字体的已有笔画重组。两组重复字形均为同一出处；不替换原件。未补齐其余字，也不提供手写自动补缺。",
+  "candidateCount": 9,
+  "pendingReview": "明为试排；其余为待完善的基础组件预览。上线不等于质量通过。",
+  "glyphs": [
+    {
+      "char": "明",
+      "id": 4,
+      "glyphId": 5,
+      "group": "draft"
+    },
+    {
+      "char": "术",
+      "id": 2,
+      "glyphId": 9,
+      "group": "primary"
+    },
+    {
+      "char": "权",
+      "id": 1,
+      "glyphId": 9,
+      "group": "primary"
+    },
+    {
+      "char": "杆",
+      "id": 1,
+      "glyphId": 5,
+      "group": "draft"
+    },
+    {
+      "char": "材",
+      "id": 2,
+      "glyphId": 5,
+      "group": "draft"
+    },
+    {
+      "char": "杜",
+      "id": 3,
+      "glyphId": 5,
+      "group": "draft"
+    },
+    {
+      "char": "极",
+      "id": 3,
+      "glyphId": 9,
+      "group": "primary"
+    },
+    {
+      "char": "构",
+      "id": 4,
+      "glyphId": 9,
+      "group": "primary"
+    },
+    {
+      "char": "林",
+      "id": 7,
+      "glyphId": 9,
+      "group": "primary"
+    }
+  ]
+}
