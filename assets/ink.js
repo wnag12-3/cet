@@ -26,7 +26,7 @@
     { key: 'hiliter',name: '荧光笔', w: 18,  alpha: 0.26, comp: 'source-over' },
     { key: 'marker', name: '马克笔', w: 9,   alpha: 0.20, comp: 'source-over' },
     { key: 'eraser', name: '橡皮',   w: 22,  alpha: 1,    comp: 'destination-out' },
-    { key: 'text',   name: '文字',   w: 1,   alpha: 1,    comp: 'source-over' }
+    { key: 'custom', name: '文字',   w: 1,   alpha: 1,    comp: 'source-over' }
   ];
   // The former OCR prototype was never a tested recognizer. This local ink
   // tool draws the handwriting itself: no recognition, upload or input box.
@@ -39,6 +39,7 @@
     onDevice: /Android|iPad|iPhone|iPod|Mobile|Tablet/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
     on: false,
     tool: 'pen',
+    beauty:{brush:'fountain'},
     beauty: { brush: 'fountain', font: 'cedarville-cursive' },
     color: COLORS[1],
     size: 1,          // 0细 1中 2粗
@@ -78,18 +79,17 @@
   ];
 
   var props = {};
+  if(document.fonts&&typeof FontFace==='function'){
+    var assetBase=document.currentScript&&document.currentScript.src;
+    var meiRenFace=new FontFace('CET MeiRen Hand','url("'+new URL('ink-beautify/fonts/MeiRenDeZi-2.ttf',assetBase)+'")');
+    meiRenFace.load().then(function(){document.fonts.add(meiRenFace);if(state.ctx)redraw();}).catch(function(){});
+  }
   function fontCssOf(key) {
+    if(key==='custom')return '"CET MeiRen Hand", sans-serif';
+    for(var i=0;i<FONTS.length;i++)if(FONTS[i].key===key)return FONTS[i].css;return FONTS[0].css;
     if (key==='cedarville-cursive') return '"Cedarville Cursive", cursive';
     if (key==='reenie-beanie') return '"Reenie Beanie", cursive';
-    if (typeof key === 'string' && key.indexOf('hg:') === 0) return FONTS[0].css;
-    if (key && key.indexOf('uf:') === 0) {
-      return '"' + key.slice(3) + '", sans-serif';
-    }
-    for (var i = 0; i < FONTS.length; i++) {
-      if (FONTS[i].key === key) return FONTS[i].css;
-    }
-    return FONTS[0].css;
-  }
+ }
 
   /* HANDWRITING: each character is a resizable glyph document in the current scene.
    * Resolved characters live in a text block, alongside ordinary typed text.
@@ -535,7 +535,9 @@
   function loadCfg() {
     try {
       var c = JSON.parse(localStorage.getItem(K_CFG) || '{}');
-      if (c.tool) state.tool = c.tool;
+      if(c.tool)state.tool=c.tool==='text'?'custom':c.tool;
+      if(c.beauty&&/^(ballpoint|fountain|pencil)$/.test(c.beauty.brush))state.beauty.brush=c.beauty.brush;
+      if(!window.CETInkBeauty||!window.CETInkBeauty.styles[state.beauty.brush])state.beauty.brush='fountain';
       if (c.beauty && typeof c.beauty.brush==='string' && typeof c.beauty.font==='string') state.beauty=c.beauty;
       if (c.color) state.color = c.color;
       if (typeof c.size === 'number') state.size = c.size;
@@ -557,7 +559,7 @@
         tool: state.tool, color: state.color, size: state.size, handwriting: state.handwriting,
         fontFamily: state.fontFamily, textFont: state.textFont, fontSize: state.fontSize,
         bold: state.bold, italic: state.italic, underline: state.underline,
-        barFolded: state.barFolded, barPos: state.barPos, beauty: state.beauty
+        barFolded: state.barFolded, barPos: state.barPos, beauty:state.beauty, beauty: state.beauty
       }));
     } catch (e) { }
   }
@@ -627,7 +629,7 @@
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
       return Array.isArray(all[pageKey()]) ? all[pageKey()].filter(function (s) {
-        return s && (s.type === 'beauty' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || typeof s.tool === 'string' && Array.isArray(s.pts));
+        return s && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || typeof s.tool === 'string' && Array.isArray(s.pts));
       }) : [];
     } catch (e) { return []; }
   }
@@ -1219,7 +1221,9 @@
       if (s.type === 'beauty' && s.brush !== 'eraser') { if (window.CETInkBeauty) CETInkBeauty.path(ctx,s,s.w,false); return; }
       if (s.type === 'beauty' && s.brush === 'eraser') {ctx.save();ctx.globalCompositeOperation='destination-out';CETInkBeauty.path(ctx,s,s.w*2.1,false);ctx.restore();return;}
       if (s.type === 'text' && s.english) {ctx.save();ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.font=s.size+'px '+CETInkBeauty.fontCss(s.font||'cedarville-cursive');ctx.fillStyle=s.color;ctx.textBaseline='top';ctx.fillText(s.text,s.x,s.y);ctx.restore();return;}
-      if (s.type === 'text') { drawText(s); return;}
+      if(s.type==='beauty'&&s.brush!=='eraser'){if(window.CETInkBeauty)CETInkBeauty.path(ctx,s,s.w,false);return;}
+      if(s.type==='beauty'&&s.brush==='eraser'){ctx.save();ctx.globalCompositeOperation='destination-out';CETInkBeauty.path(ctx,s,s.w*2.1,false);ctx.restore();return;}
+      if(s.type==='text'){drawText(s);return;}
       if (false) return;
       if (false) {
         if (s.recognition === 'ink') drawRawInk(s);
@@ -1353,7 +1357,7 @@
     var t = toolDef();
     state.drawing = true;
     state.last = pos(e);
-    if ((state.tool === 'text' || state.tool === 'eraser') && window.CETInkBeauty) {
+    if((state.tool==='custom'||state.tool==='eraser')&&window.CETInkBeauty){
       var ink=CETInkBeauty.begin(state.last,e.pressure,e.timeStamp);
       ink.id='beauty-'+(++textSeq);ink.brush=state.beauty.brush;ink.color=state.color;
       ink.w=22*([.68,1,1.4][state.size]||1);ink.alpha=1;ink.pointer=e.pointerId;
@@ -1376,6 +1380,14 @@
     var p = pos(e);
     var s = state.strokes[state.strokes.length - 1];
     if (!s) return;
+    if(s.type==='beauty'){
+      if(e.pointerId!==s.pointer)return;
+      var rect=state.canvas.getBoundingClientRect();
+      var events=e.nativeEvent&&e.nativeEvent.getCoalescedEvents?e.nativeEvent.getCoalescedEvents():[];
+      if(!events||!events.length)events=[e];
+      for(var j=0;j<events.length;j++){var em=events[j],pp=em.pointerType==='touch'&&!(e.nativeEvent&&e.nativeEvent.pressure>0)?.46:em.pressure;CETInkBeauty.add(s,[em.clientX-rect.left,em.clientY-rect.top],pp,em.timeStamp||e.timeStamp);}
+      redraw();state.last=pos(e);return;
+    }
     if (s.type === 'beauty') {
       if (e.pointerId !== s.pointer) return;
       var rect=state.canvas.getBoundingClientRect();
@@ -1413,6 +1425,7 @@
 
   function endStroke() {
     if (!state.drawing) return;
+    if(state.lastInk&&state.lastInk.type==='beauty'){CETInkBeauty.finish(state.lastInk);redraw();state.lastInk=null;}
     if (state.lastInk && state.lastInk.type==='beauty') { CETInkBeauty.finish(state.lastInk); redraw(); state.lastInk=null; }
     state.drawing = false;
     state.last = null;
@@ -2024,6 +2037,34 @@
 
   /* ---------------- 开关 ---------------- */
 
+  function paintStudioBar(bar){
+    if(bar.__studio)return;
+    bar.__studio=true;
+    bar.removeAttribute('data-ik-tool');bar.setAttribute('data-studio','1');
+    bar.innerHTML='';
+    var ui=document.createElement('div');ui.className='ik-studio';
+    var nib=document.createElement('div');nib.className='ik-font';nib.setAttribute('role','group');nib.setAttribute('aria-label','手写笔触');
+    [['ballpoint','自然软笔'],['fountain','提按毛笔'],['pencil','铅笔']].forEach(function(v){var btn=document.createElement('button');btn.type='button';btn.className='ik-fmt ik-nib';btn.textContent=v[1];btn.setAttribute('data-nib',v[0]);btn.onclick=function(e){e.stopPropagation();state.tool='custom';state.beauty.brush=v[0];saveCfg();redraw();syncStudioBar();};nib.appendChild(btn);});ui.appendChild(nib);
+    var tools=document.createElement('div');tools.className='ik-tools';tools.setAttribute('role','group');tools.setAttribute('aria-label','批注工具');
+    function add(key,label,path,act){var btn=document.createElement('button');btn.type='button';btn.className='ik-tool';btn.setAttribute('data-studio-tool',key);btn.setAttribute('aria-label',label);var svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.innerHTML=path;btn.appendChild(svg);btn.appendChild(document.createTextNode(label));btn.onclick=function(e){e.stopPropagation();if(act){if(act==='wipe'){state.wipeBackup=state.strokes.slice();state.strokes=[];saveStrokes();}else if(act==='undo'){if(state.strokes.length){state.strokes.pop();state.wipeBackup=null;saveStrokes();}}else if(act==='save'){saveImage();}else if(act==='reset'){bar.style.left='';bar.style.top='';bar.style.right='';bar.style.bottom='';bar.style.transform='';}else if(act==='exit'){toggle(false);}return;}state.tool=key;saveCfg();redraw();syncStudioBar();};tools.appendChild(btn);}
+    add('pen','圆珠笔','<path d="M4 20l2-6 9-9 4 4-9 9-6 2zM14 6l4 4"/>');
+    add('custom','文字','<path d="M5 5h14M12 5v14M9 19h6"/>');
+    add('reset','移动','<path d="M8 12h10M13 7l5 5-5 5M7 4v16"/>','reset');
+    add('undo','撤销','<path d="M4 9h9a5 5 0 0 1 0 10h-3M8 5L4 9l4 4"/>','undo');
+    add('wipe','清屏','<path d="M3 8h18L7 19H3l-2-2 11-11 4 4M10 12l4 4"/>','wipe');
+    add('save','保存','<path d="M12 3v11M8 10l4 4 4-4M5 19h14"/>','save');
+    add('exit','退出','<path d="M6 6l12 12M18 6L6 18"/>','exit');
+    ui.appendChild(tools);bar.appendChild(ui);
+    var drag=null;bar.addEventListener('pointerdown',function(e){if(state.tool==='pen'||e.target.closest('button'))return;var r=bar.getBoundingClientRect();drag={id:e.pointerId,x:r.left,y:r.top,sx:e.clientX,sy:e.clientY};try{bar.setPointerCapture(e.pointerId);}catch(ignored){}e.preventDefault();});
+    bar.addEventListener('pointermove',function(e){if(!drag||drag.id!==e.pointerId)return;var r=bar.getBoundingClientRect();bar.style.left=Math.max(4,Math.min(innerWidth-r.width-4,drag.x+e.clientX-drag.sx))+'px';bar.style.top=Math.max(4,Math.min(innerHeight-r.height-4,drag.y+e.clientY-drag.sy))+'px';bar.style.right='auto';bar.style.bottom='auto';bar.style.transform='none';});
+    function end(e){if(drag&&drag.id===e.pointerId)drag=null;}bar.addEventListener('pointerup',end);bar.addEventListener('pointercancel',end);
+  }
+  function syncStudioBar(){
+    var bar=document.getElementById('inkBar');if(!bar||!bar.__studio)return;
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-studio-tool]'),function(b){var on=b.getAttribute('data-studio-tool')===state.tool;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');});
+    var nib=bar.querySelector('.ik-font');if(nib)nib.hidden=state.tool!=='custom';
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-nib]'),function(b){var on=b.getAttribute('data-nib')===state.beauty.brush;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
+  }
   function toggle(force) {
     var box = ensureContainer();
     var layer = box.layer;
@@ -2048,19 +2089,15 @@
       redraw();
       bindCanvasEvents();
 
-      // 确保导入字体已恢复并出现在下拉里
-      try {
-        CustomFonts.restore().then(function () {
-          buildBar();
-        }).catch(function () { });
-      } catch (e) { }
+      bar.classList.remove('ik-folded');paintStudioBar(bar);syncStudioBar();
 
       toast('批注模式：用笔或手指在页面上书写');
     } else {
       layer.hidden = true;
       bar.hidden = true;
       document.body.classList.remove('ink-on');
-      state.drawing = false;
+      state.drawing=false;state.lastInk=null;state.last=null;state.dragText=null;
+      if(state.canvas){try{state.canvas.releasePointerCapture(reader.pointer);}catch(ignored){}}
       recognitionSeq++;
       if (reader.timer) clearTimeout(reader.timer);
       reader.timer = null; reader.job = 0; reader.down = false; reader.pointer = null;
@@ -2182,24 +2219,7 @@
         return;
       }
 
-      // 文字工具
-      if (state.tool === 'text') {
-        if(CETInkBeauty.isReady(state.beauty.font)){cv.setPointerCapture(e.pointerId);addEnglishText(cp[0],cp[1]);return;}
-        // Existing typed text remains available for editing/pointer drags.
-        var hit = hitText(cp[0], cp[1]);
-        if (hit && hit.font === 'user' && (hit.text.indexOf('hg:')>=0 || hit.text.indexOf('uf:')>=0)) {
-          state.dragText={t:hit,dx:cp[0]-hit.x,dy:cp[1]-hit.y};cv.setPointerCapture(e.pointerId);return;
-        }
-        if (hit && hit.text) {
-          var mine=CETInkBeauty.forms.some(function (pack) {return pack[0]===hit.font;});
-          if (!mine && hit.x<=cp[0] && cp[0]<=hit.x+hit.w && hit.y<=cp[1]&&cp[1]<=hit.y+hit.size*1.45) {
-            openEditor(hit);return;
-          }
-        }
-        cv.setPointerCapture(e.pointerId);
-        startStroke(e);
-        return;
-      }
+      if (state.tool === 'custom') { cv.setPointerCapture(e.pointerId); startStroke(e); return; }
 
       // 其他工具时，点到文字块 → 拖动它
       var ht = hitText(cp[0], cp[1]);

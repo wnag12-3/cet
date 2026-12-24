@@ -8,9 +8,6 @@
     pencil: { name: '铅笔', ink: .80, min: .48, wet: .85, lean: .04 }
   };
   
-  var caps = {
-    'cedarville-cursive': 'Cedarville 连笔', 'reenie-beanie': 'Reenie 轻笔'
-  };
   var uid = 0;
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
   function cap(s, n){n=clamp(n,0,s.length-1);var i=Math.floor(n),f=n-i,t=s[i],u=s[Math.min(i+1,s.length-1)];return [t[0]+(u[0]-t[0])*f,t[1]+(u[1]-t[1])*f,t[2]+(u[2]-t[2])*f, t[3]+(u[3]-t[3])*f];}
@@ -73,12 +70,6 @@
     }
     ctx.restore();
   }
-  var local={ 'cedarville-cursive':'Cedarville Cursive','reenie-beanie':'Reenie Beanie' };
-  function fontCss(f) {return '"'+local[f]+'", cursive';}
-  var faceUrl={ 'cedarville-cursive':'fonts/cedarville-cursive.woff','reenie-beanie':'fonts/reenie-beanie.woff' };
-  var bsrc=document.currentScript && document.currentScript.src;
-  Object.keys(faceUrl).forEach(function(f){if(!document.fonts||typeof FontFace!=='function')return;var face=new FontFace(local[f],'url("'+new URL(faceUrl[f],bsrc)+'")',{weight:'400'});face.load().then(function(){document.fonts.add(face);}).catch(function(){});});
-  g.CETInkBeauty={styles:styles,caps:caps,begin:begin,add:add,finish:finish,path:path,isReady:function(font){return font==='cedarville-cursive'||font==='reenie-beanie';} };
-  g.CETInkBeauty.fontCss=fontCss;
-  g.CETInkBeauty.forms=Object.keys(local).map(function(id){return [id];});
+  g.CETInkBeauty={styles:styles,begin:begin,add:add,finish:finish,path:path };
+
 })(window);
