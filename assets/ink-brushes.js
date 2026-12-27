@@ -1,80 +1,61 @@
-/* Five drawing tools. Ink is local; translucent marks use source-over, never opaque sheets. */
+/* Page inks. The core owns active pen strokes; eraser commands operate on saved samples. */
 (function () {
   'use strict';
-  const host = window.CETInkPort;
-  if (!host) return;
-  const {state, COLORS, document, saveStrokes, redraw} = host;
-  const defs = {
-    marker: {name:'马克笔', icon:'<path d="M12 7l-7 7v4h4l7-7z"/><path d="M9 10l5 5M14 8l3-3 3 3-3 3z"/>'},
-    hiliter: {name:'荧光笔', icon:'<path d="M6 15l8-9 4 3-8 10H6z"/><path d="M4 21h16"/>'},
-    eraser: {name:'橡皮', icon:'<path d="M4 15l10-11 6 6-9 10H8z"/><path d="M10 8l6 6M8 20h12"/>'},
-    exit: {name:'退出', icon:'<path d="M6 6l12 12M18 6L6 18"/>'}
-  };
-  function width(tool, size) {
-    return {pen:3.2,marker:18,hiliter:28,eraser:24}[tool] * (tool==='pen'?[.68,1,1.4]:[.8,1,1.2])[size];
+  const host=window.CETInkPort;if(!host)return;
+  const {state,COLORS,saveStrokes,redraw,canvasPos}=host;
+  const gap=[-2,-2,0];
+  const defs={pen:{name:'红笔',icon:'<path d="M4 20l4.5-1L20 7.5 16.5 4 5 15.5zM13 7.5l3.5 3.5"/>'},marker:{name:'马克笔',icon:'<path d="M12 7l-7 7v4h4l7-7zM9 10l5 5M14 8l3-3 3 3-3 3z"/>'},hiliter:{name:'荧光笔',icon:'<path d="M6 15l8-9 4 3-8 10H6zM4 21h16"/>'},eraser:{name:'橡皮',icon:'<path d="M4 15l10-11 6 6-9 10H8zM10 8l6 6M8 20h12"/>'},move:{name:'移动',icon:'<path d="M12 3v18M3 12h18"/>'},clear:{name:'清屏',icon:'<path d="M4 7h16M8 7V4h8v3M6 7l1 13h10l1-13"/>'},undo:{name:'撤销',icon:'<path d="M8 5L4 9l4 4M4 9h9a6 6 0 012 11"/>'}};
+  function width(tool,size){return ({pen:3.2,marker:18,hiliter:28,eraser:24}[tool]||3.2)*(tool==='pen'?[.68,1,1.4]:[.8,1,1.2])[size||0];}
+  function isInk(s){return !!s&&Array.isArray(s.pts)&&s.tool!=='eraser'&&!s.points;}
+  function clone(s){return Object.assign({},s,{pts:s.pts.map(p=>p.slice())});}
+  function snapshot(arr){return arr.map(clone);}
+  function parts(s){const out=[];let run=[];for(const p of s.pts){if(p[0]===-2&&p[1]===-2){if(run.length)out.push(run);run=[];}else run.push(p);}if(run.length)out.push(run);return out;}
+  function cuts(run,c,r){
+    // Sample by segment, then discard only portions inside the eraser disc.
+    const path=[];for(let i=0;i+1<run.length;i++){const a=run[i],b=run[i+1],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1));for(let j=0;j<n;j++){const p=[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n,0];if(!path.length||Math.abs(path.at(-1)[0]-p[0])>1e-5||Math.abs(path.at(-1)[1]-p[1])>1e-5)path.push(p);}}
+    if(run.length){const a=run.at(-1);path.push(a.slice());}
+    const mask=path.map(p=>!c.pts.slice(1).some(q=>(p[0]-q[0])**2+(p[1]-q[1])**2<r*r));
+    const result=[];let part=[];path.forEach((p,i)=>{if(mask[i])part.push(p);else if(part.length)result.push(part),part=[];});if(part.length)result.push(part);
+    return result;
   }
-  function alpha(tool) { return tool==='marker'?.24:tool==='hiliter'?.32:1; }
-  function start(e, p) {
-    state.drawing=true; state.gestureId=e.pointerId;
-    state.strokes.push({tool:state.tool,color:state.color,w:width(state.tool,state.size)+(state.tool==='eraser'?state.size*4:0),alpha:alpha(state.tool),comp:state.tool==='eraser'?'destination-out':'source-over',pts:[[p[0],p[1],e.timeStamp||0]]});
+  function cut(old,c){
+    if(!isInk(old))return null;const r=((c.w||24)+(old.w||3.2))/2,all=parts(old),kept=[];for(const run of all){for(const p of cuts(run,c,r)){if(p.length)kept.push(p);}}
+    if(kept.length===0||(kept.length===all.length&&kept.every((seg,i)=>seg.length===all[i].length&&seg.every((p,j)=>(p[2]??0)===(all[i][j][2]||0)))))return null;
+    // A line break is stored as a pen-up gap, retaining the original samples and order.
+    return Object.assign({},old,{pts:kept.flatMap((run,i)=>i?[gap,...run]:run)});
+  }
+  function beginErase(){state.eraseBackup={canvas:state.canvas,strokes:snapshot(state.strokes),pending:true};}
+  function start(e,p){if(state.drawing&&state.erasing&&!state.eraseBackup)beginErase();}
+  function extend(e,s){
+    if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
+    const p=canvasPos(e),prev=s.pts.at(-1);if(!prev)return;
+    const n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
+    for(let i=1;i<=n;i++)s.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
+    const before=state.strokes.slice();for(const old of before){const reduced=cut(old,s);if(reduced)state.strokes=state.strokes.map(n=>n===old?reduced:n);}
     redraw();
   }
-  function extend(e,s) {
-    const box=state.canvas.getBoundingClientRect();
-    const events=e.nativeEvent&&e.nativeEvent.getCoalescedEvents?e.nativeEvent.getCoalescedEvents():[];
-    for(const ev of events.length?events:[e]) {
-      const x=ev.clientX-box.left,y=ev.clientY-box.top,prev=s.pts[s.pts.length-1];
-      const steps=Math.max(1,Math.ceil(Math.hypot(x-prev[0],y-prev[1])/1.5));
-      for(let i=1;i<=steps;i++)s.pts.push([prev[0]+(x-prev[0])*i/steps,prev[1]+(y-prev[1])*i/steps,ev.timeStamp||e.timeStamp||0]);
-    }
-    if(s.tool==='eraser') {
-      const r=s.w/2,pts=s.pts;
-      state.strokes=state.strokes.filter(old=>{
-        const points=old.type==='beauty'?old.points:old.pts;
-        if(!points)return true;
-        const dx=old.type==='beauty'?9:0;
-        for(const a of points)for(const b of pts)if(Math.hypot(a[0]-b[0]+dx,a[1]-b[1]+dx)<r+old.w/2)return false;
-        return old.type==='text';
-      });
-    }
-    redraw();
+  function finish(s){if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;let hit=false;for(const note of state.strokes)if(isInk(note)&&note!==s){const r=((s.w||24)+(note.w||3.2))/2;if(note.pts.some(p=>s.pts.some(q=>(p[0]-q[0])**2+(p[1]-q[1])**2<r*r)))hit=true;}state.strokes=state.strokes.filter(n=>n.tool!=='eraser');if(hit&&state.eraseBackup&&state.eraseBackup.strokes.some(s=>s.tool!=='eraser'))state.eraseBackup.pending=false;else state.eraseBackup=null;saveStrokes();redraw();}
+  function restoreErase(){
+    const er=state.eraseBackup;if(!er||er.pending||er.canvas!==state.canvas)return;
+    state.strokes=snapshot(er.strokes);state.eraseBackup=null;saveStrokes();redraw();if(host.onUpdate)host.onUpdate();
   }
-  function finish(s) {
-    if(s.pts&&s.pts.length<2)state.strokes.pop();
-    state.drawing=false;state.gestureId=null;saveStrokes();redraw();
-  }
-  function paint(g,s) {
-    if(!s.pts||!s.pts.length)return;
-    g.save();g.globalCompositeOperation=s.tool==='eraser'?'destination-out':'source-over';g.globalAlpha=s.alpha;g.strokeStyle=s.color;g.fillStyle=s.color;g.lineWidth=s.w;g.lineCap='round';g.lineJoin='round';
-    g.beginPath();s.pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));
-    if(s.pts.length===1){g.arc(s.pts[0][0],s.pts[0][1],s.w/2,0,Math.PI*2);g.fill();}else g.stroke();
+  function paint(g,s){
+    if(!isInk(s)||!s.pts.length)return;
+    g.save();g.globalCompositeOperation='source-over';g.strokeStyle=g.fillStyle=s.color||'#1d1d1f';g.lineWidth=s.w||3.2;g.lineCap=g.lineJoin='round';g.globalAlpha=s.alpha??1;
+    for(const run of parts(s)){const ps=run.map(p=>canvasPos(p));if(ps.length===1){const p=ps[0];g.beginPath();g.arc(p[0],p[1],g.lineWidth/2,0,Math.PI*2);g.fill();}else{g.beginPath();ps.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}}
     g.restore();
   }
-  function icon(key) {
-    return '<svg viewBox="0 0 24 24" aria-hidden="true">'+(defs[key]?defs[key].icon:'')+'</svg>';
-  }
-  function setTool(tool) {
-    if(tool==='pen'||tool==='marker'||tool==='hiliter'||tool==='eraser'||tool==='exit')state.tool=tool;
-    state.toolbarFolded=false;
-  }
-  function clear() {
-    if(state.drawing||!state.strokes.length)return;
-    state.wipeBackup=state.strokes.slice();state.strokes=[];saveStrokes();redraw();
-  }
-  function restore() {
-    if(state.drawing||!state.wipeBackup)return;
-    state.strokes=state.wipeBackup;state.wipeBackup=null;saveStrokes();redraw();
-  }
-  function mount(bar,actions) {
-    const tools=bar.querySelector('.ik-tools');if(!tools)return;
-    tools.innerHTML='';
-    for(const key of ['marker','hiliter','eraser','exit']) {
+  function paintAll(g){for(const s of state.strokes)paint(g,s);}
+  function icon(key){return '<svg viewBox="0 0 24 24">'+defs[key].icon+'</svg>';}
+  function setTool(tool){if(defs[tool]||tool==='move'){state.tool=tool;state.toolbarFolded=false;}}
+  function clear(){if(state.drawing||!state.strokes.length)return;state.eraseBackup=null;state.wipeBackup=snapshot(state.strokes);state.strokes=[];saveStrokes();redraw();}
+  function restore(){if(state.drawing)return;if(state.eraseBackup){restoreErase();return;}if(!state.wipeBackup)return;state.strokes=snapshot(state.wipeBackup);state.wipeBackup=null;saveStrokes();redraw();}
+  function mount(bar){
+    const tools=bar&&bar.querySelector('.ik-tools');if(!tools)return;tools.innerHTML='';
+    for(const key of ['pen','marker','hiliter','eraser','move']){
       const b=document.createElement('button');b.type='button';b.className='ik-tool ik-brush-tool'+(state.tool===key?' on':'');b.dataset.brush=key;b.setAttribute('aria-label',defs[key].name);b.setAttribute('aria-pressed',String(state.tool===key));b.innerHTML=icon(key)+'<span>'+defs[key].name+'</span>';tools.appendChild(b);
     }
-    const pen=document.createElement('button');pen.type='button';pen.className='ik-tool ik-red'+(state.tool==='pen'?' on':'');pen.dataset.brush='pen';pen.setAttribute('aria-label','红笔');pen.setAttribute('aria-pressed',String(state.tool==='pen'));pen.innerHTML='<i class="ik-red-dot"></i><span>红笔</span>';tools.appendChild(pen);
-    const wipe=document.createElement('button');wipe.type='button';wipe.className='ik-tool ik-clear';wipe.dataset.clear=state.wipeBackup?'': '1';wipe.setAttribute('aria-label',state.wipeBackup?'恢复清屏前笔迹':'清屏');wipe.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M8 7V4h8v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span>'+(state.wipeBackup?'恢复':'清屏')+'</span>';tools.appendChild(wipe);
-    const info=bar.querySelector('.ik-brush-hint');if(info){info.textContent=state.wipeBackup?'刚清屏，还没有新笔迹。可点“恢复”找回。':{pen:'红笔：直接在页面划注。',marker:'马克笔半透明，叠加不遮住原文。',hiliter:'荧光笔半透明，划过可保留原文。',eraser:'橡皮只擦笔迹，不删除页面文字。'}[state.tool];info.onclick=state.wipeBackup?restore:null;}
-    if(actions)actions();
+    const canUndo=!!state.wipeBackup||!!state.eraseBackup;const clear=document.createElement('button');clear.type='button';clear.className='ik-tool ik-clear';clear.dataset.clear='1';clear.disabled=!(state.strokes.length||canUndo);clear.setAttribute('aria-label',canUndo?'撤销上一步':'清屏');clear.innerHTML=icon(canUndo?'undo':'clear')+'<span>'+(canUndo?'撤销':'清屏')+'</span>';tools.appendChild(clear);
   }
-  host.brushes={start,extend,finish,paint,mount,setTool,clear,restore,defs,COLORS};
+  host.brushes={start,extend,finish,paint,paintAll,mount,setTool,clear,restore,defs,COLORS,restoreErase};
 })();
