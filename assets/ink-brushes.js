@@ -50,8 +50,12 @@
   }
   function paint(g,s){
     if(!isInk(s)||!s.pts.length)return;
-    g.save();g.globalCompositeOperation='source-over';g.strokeStyle=g.fillStyle=s.color||'#1d1d1f';g.lineWidth=Math.max(1,s.w||3.2);g.lineCap=g.lineJoin='round';g.globalAlpha=s.alpha??1;
-    for(const run of parts(s)){const ps=run;if(ps.length===1){const p=ps[0];g.beginPath();g.arc(p[0],p[1],g.lineWidth/2,0,Math.PI*2);g.fill();}else{g.beginPath();ps.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}}
+    g.save();g.globalCompositeOperation='source-over';g.globalAlpha=s.alpha??1;g.strokeStyle=s.color||'#1d1d1f';g.fillStyle=s.color||'#1d1d1f';g.lineWidth=Math.max(1,s.w||3.2);g.lineJoin='round';g.lineCap='round';
+    for(const run of parts(s)){
+      if(!run.length)continue;
+      const p=run[0];if(run.length===1){g.beginPath();g.arc(p[0],p[1],g.lineWidth/2,0,Math.PI*2);g.fill();}
+      else {g.beginPath();run.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}
+    }
     g.restore();
   }
   function paintAll(g){for(const s of state.strokes)paint(g,s);}
@@ -61,7 +65,7 @@
   function restore(){if(state.drawing)return;if(state.eraseBackup){restoreErase();return;}if(!state.wipeBackup)return;state.strokes=snapshot(state.wipeBackup);state.wipeBackup=null;saveStrokes();redraw();}
   function mount(bar){
     const tools=bar&&bar.querySelector('.ik-tools');if(!tools)return;
-    const labels={pen:'红笔：直接在页面划注。',marker:'马克笔：半透明，叠加不遮住原文。',hiliter:'荧光笔：半透明，划过可保留原文。',eraser:'橡皮：只擦笔迹，不删除页面文字。',move:'移动：按住并拖动画布。'};
+    const labels={pen:'红笔：直接在页面划注。',marker:'马克笔：半透明，叠加不遮住原文。',hiliter:'荧光笔：半透明，划过可保留原文。',eraser:'橡皮：只擦笔迹，不删除页面文字。',move:'移动：桌面按住并拖动画布；平板可用单指滑动、双指缩放。'};
     tools.dataset.inkTool=state.tool;
     bar.querySelectorAll('[data-ik-color]').forEach(c=>{const on=c.getAttribute('data-ik-color').toLowerCase()===String(state.color).toLowerCase();c.classList.toggle('on',on);c.setAttribute('aria-pressed',String(on));});
     bar.querySelectorAll('[data-ik-size]').forEach(b=>b.classList.toggle('on',Number(b.getAttribute('data-ik-size'))===Number(state.size)));
@@ -70,7 +74,8 @@
       const b=document.createElement('button');b.type='button';b.className='ik-tool ik-brush-tool'+(state.tool===key?' on':'');b.dataset.brush=key;b.setAttribute('aria-label',defs[key].name);b.setAttribute('aria-pressed',String(state.tool===key));b.innerHTML=icon(key)+'<span>'+defs[key].name+'</span>';tools.appendChild(b);
     }
     bar.querySelector('.ik-brush-hint').textContent=labels[state.tool]||labels.pen;
-    const canUndo=!!state.wipeBackup||!!state.eraseBackup;const clear=document.createElement('button');clear.type='button';clear.className='ik-tool ik-clear';clear.dataset.clear='1';clear.disabled=!(state.strokes.length||canUndo);clear.setAttribute('aria-label',canUndo?'撤销上一步':'清屏');clear.innerHTML=icon(canUndo?'undo':'clear')+'<span>'+(canUndo?'撤销':'清屏')+'</span>';tools.appendChild(clear);
+    bar.querySelector('[data-ink-clear]').disabled=!state.strokes.some(s=>isInk(s)||s&&(s.type==='text'||s.type==='beauty'));
+    bar.querySelector('[data-ink-undo]').disabled=!state.wipeBackup&&!(state.eraseBackup&&!state.eraseBackup.pending);
   }
   host.brushes={start,extend,finish,paint,paintAll,mount,setTool,clear,restore,defs,COLORS,restoreErase};
 })();

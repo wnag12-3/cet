@@ -1175,6 +1175,9 @@
   function initCanvas() {
     var layer = document.getElementById('inkLayer');
     if (!layer) return;
+    // <html> is the scrolling container on the practice pages. An absolutely
+    // positioned layer at document origin keeps every stroke in document space.
+    if(layer.style.position!=='absolute'||Math.abs(layer.getBoundingClientRect().height-document.documentElement.scrollHeight)>2){layer.style.position='absolute';layer.style.top='0px';layer.style.left='0px';layer.style.right='auto';layer.style.bottom='auto';layer.style.height=(document.documentElement.scrollHeight||document.body.scrollHeight)+'px';layer.style.minHeight='0';layer.style.overflow='visible';}
     var cv = layer.querySelector('canvas');
     if (!cv) {
       cv = document.createElement('canvas');
@@ -1182,6 +1185,7 @@
       layer.appendChild(cv);
     }
     state.canvas = cv;
+    cv.style.position='absolute';cv.style.left='0px';cv.style.top='0px';
     state.ctx = cv.getContext('2d');
     resize();
   }
@@ -1218,13 +1222,29 @@
   }
 
   /** 重放所有笔画（半透明笔分组合成，保证涂多遍不加深） */
-  function redraw(){
-    var g=state.ctx;if(!g)return;g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,state.canvas.width,state.canvas.height);g.restore();
-    if(window.CETInkPort&&window.CETInkPort.brushes){
-      var box=state.canvas.getBoundingClientRect(),cw=state.canvas.width,ch=state.canvas.height,sx=box.width?cw/box.width:state.dpr,sy=box.height?ch/box.height:state.dpr;
-      g.save();g.setTransform(sx,0,0,sy,-box.left*sx,-box.top*sy);window.CETInkPort.brushes.paintAll(g);g.restore();return;
+  function paintNative(g,note){
+    if(!note)return;g.save();
+    if(note.type==='beauty'){
+      var b=window.CETInkBeauty;if(b&&b.paint)g.save(),b.paint(g,note),g.restore();return;
     }
-    state.strokes.forEach(function(note){if(!note)return;if(note.tool==='pen'){g.save();g.globalAlpha=1;g.globalCompositeOperation='source-over';g.strokeStyle=note.color||'#1d1d1f';g.fillStyle=note.color||'#1d1d1f';g.lineWidth=note.w;g.lineCap='round';g.lineJoin='round';g.beginPath();note.pts.forEach(function(a,i){i?g.lineTo(a[0],a[1]):g.moveTo(a[0],a[1]);});if(note.pts.length===1){g.arc(note.pts[0][0],note.pts[0][1],note.w/2,0,6.283);g.fill();}else g.stroke();g.restore();return;}if(note.tool==='marker'||note.tool==='hiliter'||note.tool==='eraser')window.CETInkPort.brushes.paint(g,note);});
+    if(note.type==='text'){window.CETInkPort.text&&window.CETInkPort.text.paint&&window.CETInkPort.text.paint(g,note);return;}
+    if(note.type==='inkhand-index')return;
+    if(note.type==='inkhand'&&note.points){g.save();g.strokeStyle=note.color||'#1d1d1f';g.lineWidth=note.w||2;g.lineCap='round';g.lineJoin='round';g.stroke(new Path2D('M'+note.points.join(' L')));g.restore();return;}
+    if(typeof note.tool!=='string'||!Array.isArray(note.pts))return;
+    var raw=note.pts;g.beginPath();for(var i=0;i<raw.length;i++){var p=raw[i];if(p.length<2||!isFinite(p[0])||!isFinite(p[1]))continue;if(i===0||p[0]===-2&&p[1]===-2)g.moveTo(p[0],p[1]);else g.lineTo(p[0],p[1]);}
+    var erase=note.tool==='eraser';g.globalCompositeOperation=erase?'destination-out':'source-over';g.globalAlpha=erase?1:note.alpha??1;g.strokeStyle=erase?'#000':note.color||'#1d1d1f';g.fillStyle=g.strokeStyle;g.lineWidth=Math.max(1,note.w||(erase?24:3.2));g.lineCap=g.lineJoin='round';
+    if(raw.length===1){g.arc(raw[0][0],raw[0][1],g.lineWidth/2,0,Math.PI*2);g.fill();}else g.stroke();
+    g.restore();
+  }
+  function redraw(){
+    var g=state.ctx;if(!g)return;
+    g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,state.canvas.width,state.canvas.height);g.restore();
+    if(window.CETInkPort&&window.CETInkPort.brushes){
+      // The canvas shares document coordinates with the text. Its backing store
+      // has the same CSS size, including on high-DPI or scrolled pages.
+      var dpr=state.dpr||window.devicePixelRatio||1;
+      g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.lineWidth=3.2;g.lineCap=g.lineJoin='round';state.strokes.forEach(function(note){paintNative(g,note);});g.restore();return;
+    }
   }
 
   function pos(e) {
@@ -1240,6 +1260,7 @@
     if(!state.on||state.drawing||state.tool==='exit')return;
     var eraser=state.tool==='eraser',point=canvasPos(e),tool=state.tool;
     if(eraser&&!state.strokes.length)return;
+    if(state.wipeBackup)state.wipeBackup=null;
     state.drawing=true;state.gestureId=e.pointerId;state.last=point;state.erasing=eraser;
     if(eraser){
       state.strokes.push({tool:'eraser',w:widthOf('eraser',state.size),pts:[[point[0],point[1],e.timeStamp||0]]});
@@ -1280,6 +1301,14 @@
   function restoreErase(){
     if(window.CETInkPort&&window.CETInkPort.brushes)window.CETInkPort.brushes.restore();
   }
+  function clearMarks(){
+    if(!state.on||state.drawing)return;
+    window.CETInkPort.brushes.clear();
+  }
+  function undoMarks(){
+    if(!state.on||state.drawing)return;
+    window.CETInkPort.brushes.restore();
+  }
 
   /* ---------------- UI ---------------- */
 
@@ -1307,7 +1336,7 @@
   function buildBar(){
     var box=ensureContainer(),bar=box.bar;if(!bar)return;
     bar.classList.add('polished');bar.removeAttribute('data-studio');bar.setAttribute('data-ik-tool','');
-    bar.innerHTML='<div class="ik-head"><span class="ik-grip" title="拖动移动">⠿</span><span class="ik-title">页面批注</span></div><div class="ik-body"><div class="ik-top"><div class="ik-colors">'+COLORS.map(function(c){return '<button type="button" class="ik-color'+(c===state.color?' on':'')+'" data-ik-color="'+c+'" style="--c:'+c+'" aria-label="颜色 '+c+'" aria-pressed="'+(c===state.color)+'"></button>';}).join('')+'</div><div class="ik-sizes">'+[['细',0],['中',1],['粗',2]].map(function(sz){return '<button type="button" class="ik-size'+(state.size===sz[1]?' on':'')+'" data-ik-size="'+sz[1]+'"><i style="width:'+(3+sz[1]*4)+'px;height:'+(3+sz[1]*4)+'px"></i><span>'+sz[0]+'</span></button>';}).join('')+'</div></div><div class="ik-tools"></div><p class="ik-brush-hint">红笔：直接在页面划注。马克笔和荧光笔半透明，叠加不遮住原文。橡皮只擦笔迹；移动模式拖动画布。</p></div>';
+    bar.innerHTML='<div class="ik-head"><span class="ik-grip" title="拖动移动">⠿</span><span class="ik-title">页面批注</span></div><div class="ik-body"><div class="ik-top"><div class="ik-colors">'+COLORS.map(function(c){return '<button type="button" class="ik-color'+(c===state.color?' on':'')+'" data-ik-color="'+c+'" style="--c:'+c+'" aria-label="颜色 '+c+'" aria-pressed="'+(c===state.color)+'"></button>';}).join('')+'</div><div class="ik-sizes">'+[['细',0],['中',1],['粗',2]].map(function(sz){return '<button type="button" class="ik-size'+(state.size===sz[1]?' on':'')+'" data-ik-size="'+sz[1]+'"><i style="width:'+(3+sz[1]*4)+'px;height:'+(3+sz[1]*4)+'px"></i><span>'+sz[0]+'</span></button>';}).join('')+'</div></div><div class="ik-tools"></div><div class="ik-actions"><button type="button" class="ik-tool ik-undo" data-ink-undo disabled>撤销</button><button type="button" class="ik-tool ik-wipe" data-ink-clear disabled>清屏</button><button type="button" class="ik-tool ik-done" data-ink-close>完成</button></div><p class="ik-brush-hint">红笔：用笔或鼠标直接书写。单指滑动翻页，双指缩放；橡皮兼容手指。</p></div>';
     applyBarState(bar);bindBar();
     if(window.CETInkPort&&window.CETInkPort.brushes)window.CETInkPort.brushes.mount(bar);
   }
@@ -1319,12 +1348,13 @@
   function renderToolButton(){
     var bar=document.getElementById('inkBar');if(!bar||!window.CETInkPort||!window.CETInkPort.brushes)return;
     window.CETInkPort.brushes.mount(bar);
+    var clear=bar.querySelector('[data-ink-clear]'),undo=bar.querySelector('[data-ink-undo]');if(clear)clear.disabled=!state.strokes.some(s=>s&&s.tool!=='eraser'&&Array.isArray(s.pts)||s&&s.type==='beauty'||s&&s.type==='text');if(undo)undo.disabled=!(state.wipeBackup||state.eraseBackup);
     bar.classList.toggle('ik-folded',!!state.barFolded);
-    var cv=state.canvas;if(cv){cv.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';cv.style.touchAction=state.tool==='move'?'pan-x pan-y pinch-zoom':'none';}
+    var cv=state.canvas;if(cv){cv.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';cv.style.touchAction='manipulation';}
   }
   function bindBarClick(e){
     if(e.__inkForwarded)return;var t=e.target.closest('button');if(!t)return;
-    e.preventDefault();e.stopPropagation();beginCanvasGesture();
+    e.preventDefault();e.stopPropagation();if(t.hasAttribute('data-ink-close')){toggle(false);return;}beginCanvasGesture();
     if(t.hasAttribute('data-ik-color')){
       var chosen=t.getAttribute('data-ik-color');if(!COLORS.includes(chosen))return;
       state.color=chosen;if(state.tool==='eraser'||state.tool==='move')state.tool='pen';
@@ -1343,6 +1373,8 @@
       window.CETInkPort.brushes.setTool(mode);
       saveCfg();redraw();renderToolButton();return;
     }
+    if(t.hasAttribute('data-ink-clear')){clearMarks();renderToolButton();return;}
+    if(t.hasAttribute('data-ink-undo')){undoMarks();renderToolButton();return;}
     if(t.hasAttribute('data-clear')){window.CETInkPort.brushes.restore();renderToolButton();}
   }
   function applyBarState(bar){
@@ -1616,6 +1648,7 @@
 
     var next = (typeof force === 'boolean') ? force : !state.on;
     if(next&&state.on){if(state.drawing&&state.gestureId===null)endStroke();return;}
+    if(!next){if(state.drawing&&state.gestureId===null)endStroke();saveStrokes();}
     if(!next){beginCanvasGesture();saveStrokes();}
     state.on = next;
 
@@ -1626,6 +1659,8 @@
       initCanvas();
       // 首次打开时先确定当前场景，保证读对那一组批注
       if (!currentScene) currentScene = detectScene();
+      // The practice app publishes its pane key after load; always reopen the pane actually shown.
+      if(location.pathname.indexOf('practice.html')>=0&&document.getElementById('examView'))currentScene=detectScene();
       state.strokes = loadStrokes();
       recognitionSeq++; reader.inkAt = 0; reader.down = false; reader.pointer = null;
       reader.strokes = []; reader.key = ''; reader.target = null; reader.busy = false;
@@ -1633,13 +1668,13 @@
       loadReading();
       redraw();
       bindCanvasEvents();
-      state.canvas.style.cursor='crosshair';state.canvas.style.touchAction='none';state.canvas.style.pointerEvents='';
+      state.canvas.style.cursor='crosshair';state.canvas.style.touchAction='manipulation';state.canvas.style.pointerEvents='';
 
       resetBarPos();state.tool='pen';state.toolbarFolded=false;state.barFolded=false;state.eraseBackup=null;state.drawing=false;state.erasing=false;
       bar.hidden=false;bar.classList.remove('polished','ik-folded');
       replaceBar();bar.classList.add('polished');
       applyBarState(bar);
-      toast('批注模式：用笔或手指在页面上书写');
+      toast('批注：手写笔书写，单指滑动翻页');
     } else {
       beginCanvasGesture();
       saveStrokes();
@@ -1739,7 +1774,7 @@
     var cv=state.canvas;if(!cv||cv.__bound)return;cv.__bound=true;var pan=null;
     function syncTool(){
       cv.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';
-      cv.style.touchAction=state.tool==='move'?'pan-x pan-y pinch-zoom':'none';
+      cv.style.touchAction='manipulation';
     }
     function releasePan(){
       if(!pan)return;
@@ -1750,6 +1785,9 @@
       if(!state.on||(e.pointerType==='mouse'&&e.button!==0))return;
       if(pan)releasePan();
       syncTool();
+      // A single finger scrolls; drawing needs a pen, the mouse, or an explicit finger eraser.
+      // Keep finger edits deliberately separate from scrolling so a resting palm cannot draw.
+      if(e.pointerType==='touch'&&state.tool!=='eraser')return;
       if(state.tool==='move'){
         pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:scrollX,top:scrollY};
         cv.style.cursor='grabbing';
@@ -1778,6 +1816,7 @@
     });
     cv.addEventListener('lostpointercapture',function(e){
       if(pan&&e.pointerId===pan.id){pan=null;cv.style.cursor='grab';}
+      if(state.drawing&&state.gestureId===e.pointerId)endStroke(e);
     });
     var bar=document.getElementById('inkBar');
     if(bar){var syncPointer=function(){syncTool();};
@@ -1798,7 +1837,7 @@
   }
 
   function renderToolButtons(){var bar=document.getElementById('inkBar');if(bar&&window.CETInkPort.brushes&&window.CETInkPort.brushes.mount)window.CETInkPort.brushes.mount(bar);}
-  window.CETInkPort={state:state,COLORS:COLORS,document:document,saveStrokes:saveStrokes,redraw:redraw,canvasPos:canvasPos,restoreErase:restoreErase};
+  window.CETInkPort={state:state,COLORS:COLORS,document:document,saveStrokes:saveStrokes,redraw:redraw,canvasPos:canvasPos,restoreErase:restoreErase,paintNative:paintNative};
   window.CETInk={toggle:toggle,isOn:function(){return state.on;},setScene:switchScene,clear:function(){if(state.on)window.CETInkPort.brushes.clear();},restoreClear:function(){if(state.on)window.CETInkPort.brushes.restore();}};
   window.CETCustomFonts=CustomFonts;
   window.__cetStoreKey=pageKey;
