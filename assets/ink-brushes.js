@@ -9,7 +9,7 @@
   function isInk(s){return !!s&&Array.isArray(s.pts)&&s.tool!=='eraser'&&!s.points;}
   function clone(s){return Object.assign({},s,{pts:s.pts.map(p=>p.slice())});}
   function snapshot(arr){return arr.map(clone);}
-  function parts(s){const out=[];let run=[];for(const p of s.pts){if(p[0]===-2&&p[1]===-2){if(run.length)out.push(run);run=[];}else run.push(p);}if(run.length)out.push(run);return out;}
+  function parts(s){const out=[];let run=[];for(const p of s.pts){if(p[0]===-2&&p[1]===-2){if(run.length)out.push(run);run=[];}else {const last=run[run.length-1];if(!last||last[0]!==p[0]||last[1]!==p[1])run.push(p);}}if(run.length)out.push(run);return out;}
   function cuts(run,c,r){
     // Sample by segment, then discard only portions inside the eraser disc.
     const path=[];for(let i=0;i+1<run.length;i++){const a=run[i],b=run[i+1],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1));for(let j=0;j<n;j++){const p=[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n,0];if(!path.length||Math.abs(path.at(-1)[0]-p[0])>1e-5||Math.abs(path.at(-1)[1]-p[1])>1e-5)path.push(p);}}
@@ -24,25 +24,34 @@
     // A line break is stored as a pen-up gap, retaining the original samples and order.
     return Object.assign({},old,{pts:kept.flatMap((run,i)=>i?[gap,...run]:run)});
   }
-  function beginErase(){state.eraseBackup={canvas:state.canvas,strokes:snapshot(state.strokes),pending:true};}
-  function start(e,p){if(state.drawing&&state.erasing&&!state.eraseBackup)beginErase();}
+  function start(e,p){
+    if(!state.drawing||!state.erasing||state.eraseBackup)return;
+    // Snapshot the marks, never the transient eraser stroke itself.
+    state.eraseBackup={canvas:state.canvas,strokes:snapshot(state.strokes.filter(s=>s&&s.tool!=='eraser')),pending:true};
+  }
   function extend(e,s){
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
     const p=canvasPos(e),prev=s.pts.at(-1);if(!prev)return;
     const n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
     for(let i=1;i<=n;i++)s.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
-    const before=state.strokes.slice();for(const old of before){const reduced=cut(old,s);if(reduced)state.strokes=state.strokes.map(n=>n===old?reduced:n);}
+    const before=state.strokes.slice();for(const old of before){if(!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes=state.strokes.map(n=>n===old?reduced:n);}
     redraw();
   }
-  function finish(s){if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;let hit=false;for(const note of state.strokes)if(isInk(note)&&note!==s){const r=((s.w||24)+(note.w||3.2))/2;if(note.pts.some(p=>s.pts.some(q=>(p[0]-q[0])**2+(p[1]-q[1])**2<r*r)))hit=true;}state.strokes=state.strokes.filter(n=>n.tool!=='eraser');if(hit&&state.eraseBackup&&state.eraseBackup.strokes.some(s=>s.tool!=='eraser'))state.eraseBackup.pending=false;else state.eraseBackup=null;saveStrokes();redraw();}
+  function finish(s){
+    if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
+    const live=state.strokes.some(n=>isInk(n)&&!n.points);
+    state.strokes=state.strokes.filter(n=>n.tool!=='eraser');
+    if(state.eraseBackup){state.eraseBackup.pending=false;if(!live)state.eraseBackup=null;}
+    saveStrokes();redraw();
+  }
   function restoreErase(){
     const er=state.eraseBackup;if(!er||er.pending||er.canvas!==state.canvas)return;
     state.strokes=snapshot(er.strokes);state.eraseBackup=null;saveStrokes();redraw();if(host.onUpdate)host.onUpdate();
   }
   function paint(g,s){
     if(!isInk(s)||!s.pts.length)return;
-    g.save();g.globalCompositeOperation='source-over';g.strokeStyle=g.fillStyle=s.color||'#1d1d1f';g.lineWidth=s.w||3.2;g.lineCap=g.lineJoin='round';g.globalAlpha=s.alpha??1;
-    for(const run of parts(s)){const ps=run.map(p=>canvasPos(p));if(ps.length===1){const p=ps[0];g.beginPath();g.arc(p[0],p[1],g.lineWidth/2,0,Math.PI*2);g.fill();}else{g.beginPath();ps.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}}
+    g.save();g.globalCompositeOperation='source-over';g.strokeStyle=g.fillStyle=s.color||'#1d1d1f';g.lineWidth=Math.max(1,s.w||3.2);g.lineCap=g.lineJoin='round';g.globalAlpha=s.alpha??1;
+    for(const run of parts(s)){const ps=run;if(ps.length===1){const p=ps[0];g.beginPath();g.arc(p[0],p[1],g.lineWidth/2,0,Math.PI*2);g.fill();}else{g.beginPath();ps.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}}
     g.restore();
   }
   function paintAll(g){for(const s of state.strokes)paint(g,s);}

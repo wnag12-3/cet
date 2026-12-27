@@ -636,7 +636,7 @@
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
       return Array.isArray(all[pageKey()]) ? all[pageKey()].filter(function (s) {
-        return s && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts)) && !(s.tool==='eraser' && window.CETInkPort&&window.CETInkPort.brushes);
+        return s && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
       }) : [];
     } catch (e) { return []; }
   }
@@ -1219,9 +1219,7 @@
   function redraw(){
     var g=state.ctx;if(!g)return;g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,state.canvas.width,state.canvas.height);g.restore();
     if(window.CETInkPort&&window.CETInkPort.brushes){
-      // Resolve to the visible canvas geometry at paint time, after scrolling or resizing.
-      var box=state.canvas.getBoundingClientRect(),cw=state.canvas.width,ch=state.canvas.height;
-      var sx=box.width?cw/box.width:state.dpr,sy=box.height?ch/box.height:state.dpr;
+      var box=state.canvas.getBoundingClientRect(),cw=state.canvas.width,ch=state.canvas.height,sx=box.width?cw/box.width:state.dpr,sy=box.height?ch/box.height:state.dpr;
       g.save();g.setTransform(sx,0,0,sy,-box.left*sx,-box.top*sy);window.CETInkPort.brushes.paintAll(g);g.restore();return;
     }
     state.strokes.forEach(function(note){if(!note)return;if(note.tool==='pen'){g.save();g.globalAlpha=1;g.globalCompositeOperation='source-over';g.strokeStyle=note.color||'#1d1d1f';g.fillStyle=note.color||'#1d1d1f';g.lineWidth=note.w;g.lineCap='round';g.lineJoin='round';g.beginPath();note.pts.forEach(function(a,i){i?g.lineTo(a[0],a[1]):g.moveTo(a[0],a[1]);});if(note.pts.length===1){g.arc(note.pts[0][0],note.pts[0][1],note.w/2,0,6.283);g.fill();}else g.stroke();g.restore();return;}if(note.tool==='marker'||note.tool==='hiliter'||note.tool==='eraser')window.CETInkPort.brushes.paint(g,note);});
@@ -1235,11 +1233,10 @@
     return [cx - r.left, cy - r.top];
   }
 
-  function widthOf(tool,size){return ({pen:3.2,marker:18,hiliter:28,eraser:24}[tool]||3.2)*([.68,1,1.4][size]||1);}
+  function widthOf(tool,size){return ({pen:3.2,marker:18,hiliter:28,eraser:24}[tool]||3.2)*(tool==='pen'?([.68,1,1.4][size]||1):([.8,1,1.2][size]||1));}
   function startStroke(e){
-    if(state.tool==='exit')return;
+    if(!state.on||state.drawing||state.tool==='exit')return;
     var eraser=state.tool==='eraser',point=canvasPos(e),tool=state.tool;
-    if(!state.on&&!eraser)return;
     if(eraser&&!state.strokes.length)return;
     state.drawing=true;state.gestureId=e.pointerId;state.last=point;state.erasing=eraser;
     if(eraser){
@@ -1247,7 +1244,7 @@
       window.CETInkPort.brushes.start(e,point);
     }else{
       state.eraseBackup=null;
-      state.strokes.push({tool,color:state.color,w:widthOf(tool,state.size),alpha:tool==='marker'?.24:tool==='hiliter'?.32:1,pts:[[point[0],point[1],e.timeStamp||0]]});
+      state.strokes.push({tool:tool,color:state.color,w:widthOf(tool,state.size),alpha:tool==='marker'?.24:tool==='hiliter'?.32:1,pts:[[point[0],point[1],e.timeStamp||0]]});
     }
     redraw();
   }
@@ -1255,7 +1252,7 @@
     if(!state.drawing||e.pointerId!==state.gestureId)return;
     var active=state.strokes[state.strokes.length-1];if(!active)return;
     if(state.erasing){window.CETInkPort.brushes.extend(e,active);return;}
-    if(e.buttons===0)return;
+    if(e.pointerType==='mouse'&&e.buttons===0)return;
     var p=canvasPos(e),prev=active.pts[active.pts.length-1],n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
     for(var i=1;i<=n;i++)active.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
     state.last=p;redraw();
@@ -1271,10 +1268,11 @@
       if(window.CETInkPort&&window.CETInkPort.brushes&&window.CETInkPort.brushes.finish)window.CETInkPort.brushes.finish(active);
       state.strokes=state.strokes.filter(note=>note.tool!=='eraser');
     }else if(active&&active.pts&&active.pts.length<2)state.strokes=state.strokes.filter(note=>note!==active);
-    const undoState=state.erasing;state.erasing=false;state.drawing=false;state.gestureId=null;state.last=null;if(state.strokes.every(note=>note.tool==='eraser'))state.eraseBackup=null;
+    const wasErasing=state.erasing;
+    state.erasing=false;state.drawing=false;state.gestureId=null;state.last=null;
     if(state.wipeBackup&&state.strokes.length)state.wipeBackup=null;
     saveStrokes();redraw();
-    if(window.CETInkPort&&window.CETInkPort.brushes&&window.CETInkPort.brushes.mount)window.CETInkPort.brushes.mount(document.getElementById('inkBar'));
+    if(wasErasing){var bar=document.getElementById('inkBar');if(bar&&window.CETInkPort.brushes)window.CETInkPort.brushes.mount(bar);}
   }
 
   function restoreErase(){
@@ -1318,7 +1316,8 @@
   function beginCanvasGesture(){var cv=state.canvas;if(cv&&cv.__endPointer)cv.__endPointer();}
   function renderToolButton(){
     var bar=document.getElementById('inkBar');if(!bar||!window.CETInkPort||!window.CETInkPort.brushes)return;
-    bar.__brushBound=false;window.CETInkPort.brushes.mount(bar);
+    window.CETInkPort.brushes.mount(bar);
+    bar.classList.toggle('ik-folded',!!state.barFolded);
     var cv=state.canvas;if(cv){cv.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';cv.style.touchAction=state.tool==='move'?'pan-x pan-y pinch-zoom':'none';}
   }
   function bindBarClick(e){
@@ -1328,7 +1327,7 @@
     if(t.hasAttribute('data-ik-size')){state.size=Number(t.getAttribute('data-ik-size'));if(state.tool==='eraser')state.tool='pen';saveCfg();redraw();renderToolButton();return;}
     if(t.hasAttribute('data-brush')){
       var mode=t.getAttribute('data-brush');if(mode==='exit'){toggle(false);return;}
-      state.eraseBackup=null;state.tool=mode;state.toolbarFolded=false;state.color=COLORS[mode==='pen'?1:(mode==='marker'?4:mode==='hiliter'?3:state.color)];
+      state.eraseBackup=null;state.tool=mode;state.drawing=false;state.erasing=false;state.gestureId=null;state.last=null;state.toolbarFolded=false;state.color=COLORS[mode==='pen'?1:(mode==='marker'?4:mode==='hiliter'?3:state.color)];
       window.CETInkPort.brushes.setTool(mode);
       saveCfg();redraw();renderToolButton();return;
     }
@@ -1621,10 +1620,10 @@
       loadReading();
       redraw();
       bindCanvasEvents();
-      state.canvas.style.cursor='crosshair';state.canvas.style.touchAction='none';
+      state.canvas.style.cursor='crosshair';state.canvas.style.touchAction='none';state.canvas.style.pointerEvents='';
 
-      state.tool='pen';state.color=COLORS[1];state.eraseBackup=null;state.drawing=false;state.erasing=false;
-      bar.hidden=false;bar.classList.remove('polished');
+      state.tool='pen';state.color=COLORS[1];state.toolbarFolded=false;state.barFolded=false;state.eraseBackup=null;state.drawing=false;state.erasing=false;
+      bar.hidden=false;bar.classList.remove('polished','ik-folded');
       replaceBar();bar.classList.add('polished');
       applyBarState(bar);
       toast('批注模式：用笔或手指在页面上书写');
@@ -1647,6 +1646,8 @@
       btn.classList.toggle('on', next);
       btn.setAttribute('aria-pressed', String(next));
     }
+    var button=document.getElementById('cetInkFab');
+    if(button){button.classList.toggle('on',next);button.setAttribute('aria-pressed',String(next));}
   }
 
 
@@ -1761,6 +1762,7 @@
         return;
       }
       cv.__inkCapture=e.pointerId;
+      try{cv.setPointerCapture(e.pointerId);}catch(ignore){}
       document.addEventListener('pointermove',moveStroke,true);
       document.addEventListener('pointerup',endStroke,true);
       document.addEventListener('pointercancel',endStroke,true);
@@ -1781,15 +1783,24 @@
     });
     cv.addEventListener('lostpointercapture',function(e){
       if(pan&&e.pointerId===pan.id){pan=null;cv.style.cursor='grab';}
-      if(state.drawing&&cv.__inkCapture===e.pointerId)endStroke(e);
     });
     var bar=document.getElementById('inkBar');
-    if(bar){bar.addEventListener('pointerdown',function(e){state.pointerType=e.pointerType;syncTool();},true);
-      bar.addEventListener('click',function(){syncTool();},true);}
+    if(bar){var syncPointer=function(){syncTool();};
+      bar.addEventListener('pointerdown',syncPointer,true);bar.addEventListener('click',syncPointer,true);}
     cv.__endPointer=function(){releasePan();if(state.drawing)endStroke();};
     window.addEventListener('resize',function(){if(state.on)resize();});
   }
-  function bindFab(){var fab=document.getElementById('cetInkFab');if(!fab||fab.__cetBrush)return;fab.__cetBrush=true;fab.addEventListener('click',function(e){toggle();},true);}
+  function bindFab(){
+    var fab=document.getElementById('cetInkFab');if(!fab||fab.__cetBrush)return;
+    fab.__cetBrush=true;
+    if(fab.classList.contains('study-ink-button')){
+      // This entry used to live inside the footer. Keep it reachable while the page is scrolled.
+      fab.classList.remove('study-ink-button','btn','ghost','sm');
+      fab.classList.add('cet-ink-fab');fab.removeAttribute('hidden');
+      fab.textContent='✎';fab.setAttribute('aria-label','批注模式');fab.title='批注模式';
+    }
+    fab.addEventListener('click',function(){toggle();});
+  }
 
   function renderToolButtons(){var bar=document.getElementById('inkBar');if(bar&&window.CETInkPort.brushes&&window.CETInkPort.brushes.mount)window.CETInkPort.brushes.mount(bar);}
   window.CETInkPort={state:state,COLORS:COLORS,document:document,saveStrokes:saveStrokes,redraw:redraw,canvasPos:canvasPos,restoreErase:restoreErase};
