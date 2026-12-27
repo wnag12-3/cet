@@ -38,6 +38,7 @@
   var state = {
     gestureId:null,toolbarFolded:false,wipeBackup:null,
     eraseBackup:null,
+    color: '#e5484d', // Default until the user explicitly selects a palette color.
     onDevice: /Android|iPad|iPhone|iPod|Mobile|Tablet/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
     on: false,
     tool: 'pen', // Selectors use the canonical ink tool, independent of saved text/pen preferences.
@@ -541,8 +542,8 @@
       if(c.beauty&&/^(ballpoint|fountain|pencil)$/.test(c.beauty.brush))state.beauty.brush=c.beauty.brush;
       if(!window.CETInkBeauty||!window.CETInkBeauty.styles[state.beauty.brush])state.beauty.brush='fountain';
       if (c.beauty && typeof c.beauty.brush==='string' && typeof c.beauty.font==='string') state.beauty=c.beauty;
-      if (c.color) state.color = c.color;
-      if (typeof c.size === 'number') state.size = c.size;
+      if (COLORS.includes(c.color))state.color=c.color;
+      if (c.size===0||c.size===1||c.size===2)state.size=c.size;
       if (typeof c.handwriting === 'boolean') state.handwriting = c.handwriting;
       if (c.fontFamily) state.fontFamily = c.fontFamily;
       if (isIndexKey({ type: 'inkhand-index', key: c.textFont || '' })) state.textFont = c.textFont;
@@ -644,6 +645,7 @@
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
       var saved = state.strokes.filter(function (s) { return s && s.tool!=='eraser'; });
+      if (!state.on&&!state.drawing&&!all[pageKey()]&&window.__cetStoreKey){state.strokes=loadStrokes();if(saved.length===0){localStorage.setItem(K_INK,JSON.stringify(all));return;}}
       if (saved.length) all[pageKey()] = saved; else delete all[pageKey()];
       localStorage.setItem(K_INK, JSON.stringify(all));
     } catch (e) { }
@@ -1305,7 +1307,7 @@
   function buildBar(){
     var box=ensureContainer(),bar=box.bar;if(!bar)return;
     bar.classList.add('polished');bar.removeAttribute('data-studio');bar.setAttribute('data-ik-tool','');
-    bar.innerHTML='<div class="ik-head"><span class="ik-grip" title="拖动移动">⠿</span><span class="ik-title">页面批注</span></div><div class="ik-body"><div class="ik-top"><div class="ik-colors">'+COLORS.map(function(c){return '<button type="button" class="ik-color'+(c===state.color?' on':'')+'" data-ik-color="'+c+'" style="--c:'+c+'" aria-label="颜色 '+c+'"></button>';}).join('')+'</div><div class="ik-sizes">'+[['细',0],['中',1],['粗',2]].map(function(sz){return '<button type="button" class="ik-size'+(state.size===sz[1]?' on':'')+'" data-ik-size="'+sz[1]+'"><i style="width:'+(3+sz[1]*4)+'px;height:'+(3+sz[1]*4)+'px"></i><span>'+sz[0]+'</span></button>';}).join('')+'</div></div><div class="ik-tools"></div><p class="ik-brush-hint"></p></div>';
+    bar.innerHTML='<div class="ik-head"><span class="ik-grip" title="拖动移动">⠿</span><span class="ik-title">页面批注</span></div><div class="ik-body"><div class="ik-top"><div class="ik-colors">'+COLORS.map(function(c){return '<button type="button" class="ik-color'+(c===state.color?' on':'')+'" data-ik-color="'+c+'" style="--c:'+c+'" aria-label="颜色 '+c+'" aria-pressed="'+(c===state.color)+'"></button>';}).join('')+'</div><div class="ik-sizes">'+[['细',0],['中',1],['粗',2]].map(function(sz){return '<button type="button" class="ik-size'+(state.size===sz[1]?' on':'')+'" data-ik-size="'+sz[1]+'"><i style="width:'+(3+sz[1]*4)+'px;height:'+(3+sz[1]*4)+'px"></i><span>'+sz[0]+'</span></button>';}).join('')+'</div></div><div class="ik-tools"></div><p class="ik-brush-hint">红笔：直接在页面划注。马克笔和荧光笔半透明，叠加不遮住原文。橡皮只擦笔迹；移动模式拖动画布。</p></div>';
     applyBarState(bar);bindBar();
     if(window.CETInkPort&&window.CETInkPort.brushes)window.CETInkPort.brushes.mount(bar);
   }
@@ -1323,11 +1325,21 @@
   function bindBarClick(e){
     if(e.__inkForwarded)return;var t=e.target.closest('button');if(!t)return;
     e.preventDefault();e.stopPropagation();beginCanvasGesture();
-    if(t.hasAttribute('data-ik-color')){state.color=t.getAttribute('data-ik-color');if(state.tool==='eraser')state.tool='pen';saveCfg();redraw();renderToolButton();return;}
-    if(t.hasAttribute('data-ik-size')){state.size=Number(t.getAttribute('data-ik-size'));if(state.tool==='eraser')state.tool='pen';saveCfg();redraw();renderToolButton();return;}
+    if(t.hasAttribute('data-ik-color')){
+      var chosen=t.getAttribute('data-ik-color');if(!COLORS.includes(chosen))return;
+      state.color=chosen;if(state.tool==='eraser'||state.tool==='move')state.tool='pen';
+      window.CETInkPort.brushes.setTool(state.tool);
+      saveCfg();redraw();renderToolButton();return;
+    }
+    if(t.hasAttribute('data-ik-size')){
+      var size=Number(t.getAttribute('data-ik-size'));if(size!==0&&size!==1&&size!==2)return;
+      state.size=size;if(state.tool==='eraser'||state.tool==='move')state.tool='pen';
+      window.CETInkPort.brushes.setTool(state.tool);
+      saveCfg();renderToolButton();return;
+    }
     if(t.hasAttribute('data-brush')){
-      var mode=t.getAttribute('data-brush');if(mode==='exit'){toggle(false);return;}
-      state.eraseBackup=null;state.tool=mode;state.drawing=false;state.erasing=false;state.gestureId=null;state.last=null;state.toolbarFolded=false;state.color=COLORS[mode==='pen'?1:(mode==='marker'?4:mode==='hiliter'?3:state.color)];
+      var mode=t.getAttribute('data-brush');if(!['pen','marker','hiliter','eraser','move'].includes(mode))return;
+      state.eraseBackup=null;state.tool=mode;state.drawing=false;state.erasing=false;state.gestureId=null;state.last=null;state.toolbarFolded=false;
       window.CETInkPort.brushes.setTool(mode);
       saveCfg();redraw();renderToolButton();return;
     }
@@ -1603,6 +1615,7 @@
     if (!layer || !bar) return;
 
     var next = (typeof force === 'boolean') ? force : !state.on;
+    if(next&&state.on){if(state.drawing&&state.gestureId===null)endStroke();return;}
     if(!next){beginCanvasGesture();saveStrokes();}
     state.on = next;
 
@@ -1622,7 +1635,7 @@
       bindCanvasEvents();
       state.canvas.style.cursor='crosshair';state.canvas.style.touchAction='none';state.canvas.style.pointerEvents='';
 
-      state.tool='pen';state.color=COLORS[1];state.toolbarFolded=false;state.barFolded=false;state.eraseBackup=null;state.drawing=false;state.erasing=false;
+      resetBarPos();state.tool='pen';state.toolbarFolded=false;state.barFolded=false;state.eraseBackup=null;state.drawing=false;state.erasing=false;
       bar.hidden=false;bar.classList.remove('polished','ik-folded');
       replaceBar();bar.classList.add('polished');
       applyBarState(bar);
@@ -1667,14 +1680,6 @@
   ].join(',');
 
   /** 判断一个元素是不是「应该放行的」控件 */
-  function isPassable(el) {
-    if (!el || !el.closest) return false;
-    var hit = el.closest(PASS_SELECTOR);
-    if (!hit) return false;
-    // 批注自己的工具栏不在此列（它层级更高，本来就点得到）
-    if (hit.closest('#inkBar')) return false;
-    return true;
-  }
 
   /** 取画布下面那一层的元素（临时让画布不接收事件） */
   function elementUnderCanvas(x, y) {
@@ -1745,16 +1750,6 @@
       if(!state.on||(e.pointerType==='mouse'&&e.button!==0))return;
       if(pan)releasePan();
       syncTool();
-      var under=elementUnderCanvas(e.clientX,e.clientY);
-      if(isPassable(under)){
-        if(e.pointerType==='mouse'&&state.tool!=='move'){e.preventDefault();return;}
-        if(state.tool==='move'&&e.pointerType==='mouse'){
-          cv.__inkCapture=e.pointerId;document.addEventListener('pointermove',moveStroke,true);
-          document.addEventListener('pointerup',endStroke,true);document.addEventListener('pointercancel',endStroke,true);
-          e.preventDefault();startStroke(e);return;
-        }
-        e.preventDefault();e.stopPropagation();forwardClick(under,e);return;
-      }
       if(state.tool==='move'){
         pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:scrollX,top:scrollY};
         cv.style.cursor='grabbing';

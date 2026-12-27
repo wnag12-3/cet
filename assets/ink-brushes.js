@@ -34,7 +34,7 @@
     const p=canvasPos(e),prev=s.pts.at(-1);if(!prev)return;
     const n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
     for(let i=1;i<=n;i++)s.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
-    const before=state.strokes.slice();for(const old of before){if(!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes=state.strokes.map(n=>n===old?reduced:n);}
+    for(let i=state.strokes.length-1;i>=0;i--){const old=state.strokes[i];if(old===s||!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes[i]=reduced;}
     redraw();
   }
   function finish(s){
@@ -60,10 +60,16 @@
   function clear(){if(state.drawing||!state.strokes.length)return;state.eraseBackup=null;state.wipeBackup=snapshot(state.strokes);state.strokes=[];saveStrokes();redraw();}
   function restore(){if(state.drawing)return;if(state.eraseBackup){restoreErase();return;}if(!state.wipeBackup)return;state.strokes=snapshot(state.wipeBackup);state.wipeBackup=null;saveStrokes();redraw();}
   function mount(bar){
-    const tools=bar&&bar.querySelector('.ik-tools');if(!tools)return;tools.innerHTML='';
+    const tools=bar&&bar.querySelector('.ik-tools');if(!tools)return;
+    const labels={pen:'红笔：直接在页面划注。',marker:'马克笔：半透明，叠加不遮住原文。',hiliter:'荧光笔：半透明，划过可保留原文。',eraser:'橡皮：只擦笔迹，不删除页面文字。',move:'移动：按住并拖动画布。'};
+    tools.dataset.inkTool=state.tool;
+    bar.querySelectorAll('[data-ik-color]').forEach(c=>{const on=c.getAttribute('data-ik-color').toLowerCase()===String(state.color).toLowerCase();c.classList.toggle('on',on);c.setAttribute('aria-pressed',String(on));});
+    bar.querySelectorAll('[data-ik-size]').forEach(b=>b.classList.toggle('on',Number(b.getAttribute('data-ik-size'))===Number(state.size)));
+    tools.innerHTML='';
     for(const key of ['pen','marker','hiliter','eraser','move']){
       const b=document.createElement('button');b.type='button';b.className='ik-tool ik-brush-tool'+(state.tool===key?' on':'');b.dataset.brush=key;b.setAttribute('aria-label',defs[key].name);b.setAttribute('aria-pressed',String(state.tool===key));b.innerHTML=icon(key)+'<span>'+defs[key].name+'</span>';tools.appendChild(b);
     }
+    bar.querySelector('.ik-brush-hint').textContent=labels[state.tool]||labels.pen;
     const canUndo=!!state.wipeBackup||!!state.eraseBackup;const clear=document.createElement('button');clear.type='button';clear.className='ik-tool ik-clear';clear.dataset.clear='1';clear.disabled=!(state.strokes.length||canUndo);clear.setAttribute('aria-label',canUndo?'撤销上一步':'清屏');clear.innerHTML=icon(canUndo?'undo':'clear')+'<span>'+(canUndo?'撤销':'清屏')+'</span>';tools.appendChild(clear);
   }
   host.brushes={start,extend,finish,paint,paintAll,mount,setTool,clear,restore,defs,COLORS,restoreErase};
