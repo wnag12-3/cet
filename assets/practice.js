@@ -1154,23 +1154,27 @@
   }
 
   function hideSelBar() {
+    selectionGesture=null;
+    if (penRange || mouseGesture) return;
     if (el.selbar) {
       el.selbar.hidden = true;
       el.selbar.innerHTML = '';
       el.selbar.removeAttribute('data-sig');
     }
     selCtx = null;
-    clearHighlight();
+    if (!penRange) clearHighlight();
   }
 
   function showSelBar(text, rect, src) {
+    selCtx = null; // Never apply a button to an abandoned or scrolled-away glyph.
     if (!el.selbar) return;
     // 蒙版模式下不弹工具条（避免和「点句显示」冲突）
     if (isMasked()) return;
     var clean = String(text || '').replace(/\s+/g, ' ').trim();
     // 只要有内容就显示，选一个字也反馈，避免「划了没反应」
     if (!clean) { hideSelBar(); return; }
-    selCtx = { text: clean, rect: rect, src: src || '' };
+    var visibleRects=null;if(pendingRange){try{visibleRects=pendingRange.getClientRects();}catch(ignore){}}
+    selCtx = { text: clean, rect: rect, src: src || '', highlightRects:visibleRects };
 
     var wordCount = clean.split(/\s+/).filter(function (w) { return /[A-Za-z]/.test(w); }).length;
 
@@ -1230,9 +1234,22 @@
     var bw = selbarW, bh = selbarH;
     var left = rect.left + rect.width / 2 - bw / 2;
     left = Math.max(8, Math.min(left, vw - bw - 8));
-    var top = rect.top - bh - 8;
-    if (top < 8) top = rect.bottom + 8;
-    el.selbar.style.transform = 'translate3d(' + Math.round(left) + 'px,' + Math.round(top) + 'px,0)';
+    var vh=window.innerHeight||document.documentElement.clientHeight;
+    var top=rect.top-bh-8;if(top>=8&&rect.bottom+bh+8<=vh)top=rect.top-bh-8;
+    else top=rect.bottom+8;
+    if(top+bh>vh-6){var lines=null;try{lines=selCtx&&selCtx.highlightRects;}catch(ignore){}
+      var ys=Array.prototype.map.call(lines||[],function(r){return r.top;}).filter(function(y){return y>=8&&y<vh-bh-8;});
+      var anchor=ys.length?Math.max.apply(null,ys):rect.bottom;
+      top=Math.min(vh-bh-6,anchor-bh-8);
+    }
+    top=Math.max(6,top);
+    el.selbar.style.transform='translate3d('+Math.round(left)+'px,'+Math.round(top)+'px,0)';
+    // Keep controls within the real height of an inner scroll pane too.
+    var clip=document.getElementById('exLeft'), cr=clip&&clip.getBoundingClientRect();
+    if(cr&&cr.height>60&&cr.width>80){
+      var minY=Math.max(6,cr.top),maxY=Math.min(top+bh,cr.bottom,vh-6);
+      if(top+bh>maxY||top<minY){top=Math.max(minY,maxY-bh);el.selbar.style.transform='translate3d('+Math.round(left)+'px,'+Math.round(top)+'px,0)';}
+    }
   }
 
   function closeSentCard() {
@@ -6956,14 +6973,28 @@
     if (e.key === 'Escape' && el.wcard && !el.wcard.hidden) { closeWordCard(); }
   });
   window.addEventListener('scroll', function () {
+    if(penRange||mouseGesture)return;
     if (el.wcard && !el.wcard.hidden) closeWordCard();
-    // 划句工具条是 fixed 定位，滚动后会和原文脱节，一并收起
-    if (el.selbar && !el.selbar.hidden) hideSelBar();
-    if (el.scard && !el.scard.hidden) closeSentCard();
+    if (!pendingRange||!el.selbar||!selCtx||el.selbar.hidden)return;
+    placeSelectedToolbar();
   }, { passive: true });
+  function placeSelectedToolbar(){
+    if(!pendingRange||!el.selbar||el.selbar.hidden||!selCtx||penRange||mouseGesture)return;
+    var rect=null;try{rect=pendingRange.getBoundingClientRect();}catch(ignore){}
+    if(!rect||!rect.width||!rect.height)return;
+    // Hide only if the whole selection left the visible reading pane.
+    var vw=window.innerWidth,vh=window.innerHeight,visible=false;
+    var boxes=null;try{boxes=pendingRange.getClientRects();}catch(ignore){}
+    for(var i=0;i<(boxes||[]).length;i++){var b=boxes[i];if(b.width>0&&b.height>0&&b.right>0&&b.left<vw&&b.bottom>0&&b.top<vh){visible=true;break;}}
+    if(!visible){el.selbar.hidden=true;return;}
+    pendingRect={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
+    if(el.scard&&!el.scard.hidden&&!el.scard.contains(document.activeElement))closeSentCard();
+    showSelBar(selCtx.text,rect,selCtx.src);
+    var br=el.selbar.getBoundingClientRect();selbarW=br.width;selbarH=br.height;
+  }
   window.addEventListener('resize', function () {
     if (el.wcard && !el.wcard.hidden) closeWordCard();
-    if (el.selbar && !el.selbar.hidden) hideSelBar();
+    if(pendingRange&&!penRange&&!mouseGesture&&el.selbar&&!el.selbar.hidden){try{var r=pendingRange.getBoundingClientRect();if(r.width)showSelBar(selCtx.text,r,selCtx.src);}catch(ignore){}}
   });
 
   // 预加载词库（不阻塞首屏）
@@ -6999,7 +7030,7 @@
     if (currentModeBlocksDict()) { hideSelBar(); return; }
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) {
-      if (finalize) hideSelBar();
+      if (finalize&&!pendingRange) hideSelBar();
       return;
     }
     var txt = sel.toString();
@@ -7010,9 +7041,9 @@
     var range = sel.getRangeAt(0);
     var node = range.commonAncestorContainer;
     var holder = node.nodeType === 1 ? node : node.parentElement;
-    if (!holder) { if (finalize) hideSelBar(); return; }
+    if (!holder) { if (finalize&&!pendingRange) hideSelBar(); return; }
     var learn = holder.closest ? holder.closest('.learnable') : null;
-    if (!learn) { if (finalize) hideSelBar(); return; }
+    if (!learn) { if (finalize&&!pendingRange) hideSelBar(); return; }
     var rect = range.getBoundingClientRect();
     if (!rect || (!rect.width && !rect.height)) { if (finalize) hideSelBar(); return; }
     var src = learn.getAttribute('data-src') || '';
@@ -7027,10 +7058,12 @@
     // 弹/更新本站选项条
     showSelBar(txt, rect, src);
 
-    // 只有松手后才清掉原生选区，避免打断拖拽
-    if (finalize) {
-      try { sel.removeAllRanges(); } catch (e) { /* 忽略 */ }
+    if (!finalize&&selectionGesture&&selectionGesture.source==='contact'){
+      selectionGesture.learn=learn;selectionGesture.text=txt;return;
     }
+    // Native selection remains until release, for keyboard accessibility;
+    // the custom range is used after native release drops its colour.
+    if (finalize)try { sel.removeAllRanges(); } catch (e) { /* 忽略 */ }
   }
 
   /* ---------------------------------------------------------------- *
@@ -7131,6 +7164,7 @@
   }
 
   document.addEventListener('mouseup', function (e) {
+    if (mouseGesture || penRange) return;
     if (e.target && e.target.closest && (e.target.closest('#selBar') || e.target.closest('#sentCard'))) return;
     // 自建拖选模式：高亮和提示条已由拖拽逻辑维护，这里不要再走原生选区流程
     if (draggingSel || autoRange) return;
@@ -7142,10 +7176,7 @@
   document.addEventListener('contextmenu', function (e) {
     if (pendingRange) { e.preventDefault(); }
   });
-  document.addEventListener('touchend', function () {
-    clearTimeout(selTimer);
-    selTimer = setTimeout(function () { handleSelection(true); }, 260);
-  });
+
   document.addEventListener('keyup', function (e) {
     if (e.shiftKey || e.key === 'Shift') {
       clearTimeout(selTimer);
@@ -7192,26 +7223,7 @@
     return null;
   }
 
-  /** 找鼠标位置下的单词 span（含边缘容差，避免点在词外就选不中） */
-  function wordAtPoint(x, y, learn) {
-    if (!learn) return null;
-    var spans = learn.querySelectorAll('.w');
-    var best = null;
-    var bestDist = Infinity;
-    for (var i = 0; i < spans.length; i++) {
-      var r = spans[i].getBoundingClientRect();
-      // 垂直方向必须落在这一行内（留 3px 余量）
-      if (y < r.top - 3 || y > r.bottom + 3) continue;
-      // 水平方向在词内 → 直接命中
-      if (x >= r.left && x <= r.right) return spans[i];
-      // 否则记住最近的那个词，用于落在词间空白时也能吸附
-      var d = x < r.left ? (r.left - x) : (x - r.right);
-      if (d < bestDist) { bestDist = d; best = spans[i]; }
-    }
-    // 吸附容差 12px：词与词之间的空格、行尾空白也能选中相邻词
-    if (best && bestDist <= 12) return best;
-    return null;
-  }
+  function wordAtPoint(x,y,learn){return penWord(learn,x,y);}
 
   /** 找鼠标所在的行，返回该行最近的词（用于从行首空白开始拖） */
   function nearestWordInLine(x, y, learn) {
@@ -7272,51 +7284,37 @@
     return range;
   }
 
-  // 阻止浏览器自己建立文字选区（这样就不会弹原生复制卡片），
-  // 但不阻止 mousedown 的默认行为——否则浏览器会取消后续 mousemove，拖拽直接失效。
   document.addEventListener('selectstart', function (e) {
-    if (currentModeBlocksDict()) return;
-    var t = e.target;
-    var el = t ? (t.nodeType === 1 ? t : t.parentElement) : null;
-    var learn = el && el.closest ? el.closest('.learnable') : null;
-    if (!learn) return;
-    e.preventDefault();
-    return false;
+    if (currentModeBlocksDict() || penRange || selectionGesture) { e.preventDefault(); return false; }
   }, true);
 
   // ================= 手写笔句选 =================
   // 浏览器会把长按笔尖当成单词选择/编辑手势。这里只用文本与 Range，不改文章 DOM。
-  var penRange = null;
-  var penTouch = null;
+  var penRange = null, selectionGesture = null, mouseGesture = null;
+  var userSelectionUntil = 0;
   function clearPenRange(done) {
     var p = penRange || done;if (!p) return;
-    clearTimeout(p.timer);
-    penRange = null;
-    if (p.handled) {
-      // handoff on a completed stroke only. Selection lives in the page's pendingRange,
-      // not in window.getSelection(), which mobile browsers clear on pen-up.
-      pendingRange = p.range;
-      pendingRect = { left: p.rect.left, right: p.rect.right, top: p.rect.top, bottom: p.rect.bottom, width: p.rect.width, height: p.rect.height };
-    }
-    suppressClickUntil = Date.now() + 550;
+    clearTimeout(p.timer);penRange=null;selectionGesture=null;
+    if(p.handled)userSelectionUntil=Infinity;
+    suppressClickUntil=Date.now()+550;
+    if(p.type==='touch'&&p.touches)for(var i=0;i<p.touches.length;i++){var t=p.touches[i];if(t.identifier===p.touchId)touchCoords={id:t.identifier,x:t.clientX,y:t.clientY};}
   }
-  function rangeFromPoint(x, y, learn) {
-    var r = null;
-    if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
-    else if (document.caretPositionFromPoint) {
-      var cp = document.caretPositionFromPoint(x, y);
-      if (cp) { r = document.createRange(); r.setStart(cp.offsetNode, cp.offset); }
-    }
-    if (!r || !learn.contains(r.startContainer)) return null;
-    return r;
+  function rangeFromPoint(x,y,learn){
+    var r=null,cp=null;
+    if(document.caretPositionFromPoint){cp=document.caretPositionFromPoint(x,y);if(cp&&learn.contains(cp.offsetNode)){r=document.createRange();r.setStart(cp.offsetNode,cp.offset);}}
+    if(!r&&document.caretRangeFromPoint)r=document.caretRangeFromPoint(x,y);
+    return r&&learn.contains(r.startContainer)?r:null;
   }
-  function penWord(learn, x, y) {
-    var w = wordNear(learn, x, y, 17);
-    if (!w) return null;
-    var rs = w.getClientRects();
-    // Snap against the actual text line, not the inline span's bounding box across wrapped lines.
-    for (var i = 0; i < rs.length; i++) if (y >= rs[i].top - 12 && y <= rs[i].bottom + 12) return w;
-    return null;
+  function penWord(learn,x,y){
+    // Test actual line rects, not the wrapper's bounding box. The horizontal band
+    // of a line also contains spaces/punctuation after a word; allow a visible
+    // drag to reach the adjacent token there instead of locking onto its origin.
+    var spans=learn.querySelectorAll('.w[data-word]'),best=null,score=Infinity,bestWord=null;
+    for(var j=0;j<spans.length;j++){var rs=spans[j].getClientRects();for(var i=0;i<rs.length;i++){var r=rs[i],dy=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0,dx=x<r.left?r.left-x:x>r.right?x-r.right:0,s=dy*1000+dx;
+      if(s<score){score=s;best=spans[j];bestWord=r;}
+    }}
+    if(best&&score<=2){var lineY=Math.max(bestWord.top,Math.min(bestWord.bottom-0.5,y));for(var k=Array.prototype.indexOf.call(spans,best)+1;k<spans.length;k++){var a=spans[k].getClientRects();for(var q=0;q<a.length;q++){var z=a[q];if(Math.abs(z.top-bestWord.top)<5&&x>=z.left+.2&&x<z.right-1){var hit=document.caretPositionFromPoint&&document.caretPositionFromPoint(Math.max(x,z.left+1),lineY);var par=hit&&hit.offsetNode&&hit.offsetNode.parentElement;if(!hit||par&&par.closest&&par.closest('.w[data-word]')===spans[k]){best=spans[k];break;}}}}}
+    return best;
   }
   function penRangeFor(learn, word, start, r) {
     var words = Array.prototype.slice.call(learn.querySelectorAll('.w[data-word]'));
@@ -7349,6 +7347,7 @@
     if (!text || !/\S/.test(text) || !rect.width || !rect.height) return false;
     penRange.range = range;
     penRange.rect = rect;
+    penRange.sw={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
     penRange.handled = true;
     pendingRange = range.cloneRange();
     pendingRect = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
@@ -7356,97 +7355,85 @@
     if (!isMasked()) showSelBar(text, rect, learn.getAttribute('data-src') || '');
     return true;
   }
-  document.addEventListener('pointerdown', function (e) {
-    if ((e.pointerType !== 'pen' && e.pointerType !== 'touch') || !e.isPrimary) return;
-    if (e.button !== 0 || currentModeBlocksDict()) return;
-    if (!e.target.closest || !e.target.closest('.learnable') || e.target.closest('#selBar, #sentCard, #wordCard')) return;
-    if (window.CETInk && window.CETInk.isOn && window.CETInk.isOn()) return;
-    clearPenRange();
-    var learn = e.target.closest('.learnable');
-    e.preventDefault();
-    var word = penWord(learn, e.clientX, e.clientY) || wordNear(learn, e.clientX, e.clientY, 20);
-    if (!word) return;
-    var words = Array.prototype.slice.call(learn.querySelectorAll('.w[data-word]'));
-    var r = rangeFromPoint(e.clientX, e.clientY, learn);
-    var temp = document.createRange();
-    try { temp.setStart(word.firstChild || word, 0); temp.setEndAfter(word.lastChild || word); } catch (err) { return; }
-    penRange = { pointer: e.pointerId, learn: learn, word: word, startIndex: words.indexOf(word), range: temp, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, handled: false, moved: false, timer: null };
-    e.preventDefault();
-    try { window.getSelection().removeAllRanges(); } catch (err) { }
-    if (e.pointerType === 'touch') {
-      penRange.pointer = null;
-      penTouch = { el: document, id: e.pointerId };
-      penTouch.el.addEventListener('pointerup', endPenRange, true);
-      penTouch.el.addEventListener('pointercancel', endPenRange, true);
-    }
-    penRange.timer = setTimeout(function () {
-      if (!penRange || !penRange.word) return;
-      var held = penRange.word;penRange.word = null;
-      var picked = penRangeFor(penRange.learn, held, true, rangeFromPoint(penRange.sx, penRange.sy, penRange.learn));
-      applyPenRange(picked || penRange.range, penRange.learn);
-      suppressClickUntil = Date.now() + 550;
-    }, 430);
-  }, true);
-  document.addEventListener('pointermove', function (e) {
-    if (!penRange) return;
-    // A browser may cancel touch input as soon as native panning claims it. Keep a
-    // touch trajectory selectable with the same text anchors (stylus stays native).
-    if (e.pointerType !== 'touch' && (e.pointerId !== penRange.pointer || e.pointerType !== 'pen')) return;
-    var x = e.clientX, y = e.clientY;
-    if (Math.hypot(x - penRange.sx, y - penRange.sy) > 8) penRange.moved = true;
-    penRange.x = x; penRange.y = y;
-    if (penRange.word || !penRange.moved) return;
-    e.preventDefault();
-    // A short stroke can end on a different line or on a punctuation mark. Keep the selection in this passage.
-    var padded = learnPoint(penRange.learn, x, y);
-    var cur = padded.word;
-    if (!cur) {
-      var words = penRange.learn.querySelectorAll('.w');
-      var best = null, d2 = Infinity;
-      Array.prototype.forEach.call(words, function (w) {
-        var rs = w.getClientRects();
-        for (var i = 0; i < rs.length; i++) {
-          var r = rs[i], dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
-          var dd = dx * dx + dy * dy;
-          if (dd < d2) { best = w; d2 = dd; }
-        }
-      });
-      if (best && d2 < 48 * 48) { cur = best; padded.cp = null; }
-    }
-    if (!cur) return;
-    if (penRange.word) penRange.word = null;
-    var r = penRangeFor(penRange.learn, cur, 1, padded.cp);
-    if (r) applyPenRange(r, penRange.learn);
-  }, { capture: true, passive: false });
+  // One gesture engine for all inputs. mouse2 events from compatibility emulation
+  // are ignored; pointerdown gets the right initial target even after capture.
+  function selectionAllowed(e){
+    return (e.pointerType==='pen'||e.pointerType==='touch'||e.pointerType==='mouse')&&e.isPrimary&&e.button===0&&!currentModeBlocksDict()&&!(window.CETInk&&window.CETInk.isOn&&window.CETInk.isOn());
+  }
+  document.addEventListener('pointerdown', function(e){
+    if(!selectionAllowed(e))return;
+    var target=e.target.closest?e.target.closest('#selBar, #sentCard, #wordCard, #inkBar, #inkLayer, button, a, input, textarea'):null;
+    if(target)return;
+    var learn=e.target.closest?e.target.closest('.learnable'):null;
+    if(!learn||!(e.pointerType==='pen'||e.pointerType==='touch'))return;
+    var word=penWord(learn,e.clientX,e.clientY);if(!word)return;
+    if(penRange)clearPenRange();
+    if(mouseGesture)mouseGesture=null;
+    if(e.pointerType==='pen')e.preventDefault();
+    var words=Array.prototype.slice.call(learn.querySelectorAll('.w[data-word]'));
+    var temp=document.createRange();try{temp.setStart(word.firstChild||word,0);temp.setEndAfter(word.lastChild||word);}catch(ignore){return;}
+    penRange={pointer:e.pointerId,type:e.pointerType,touchId:touchCoords&&touchCoords.id,learn:learn,word:word,startIndex:words.indexOf(word),range:temp,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,handled:false,moved:false,timer:null};
+    try{window.getSelection().removeAllRanges();}catch(ignore){}
+  },{capture:true,passive:false});
+  document.addEventListener('pointermove',function(e){
+    if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
+    var x=e.clientX,y=e.clientY,p=penRange,dx=x-p.sx,dy=y-p.sy;
+    if(p.type==='touch')return; // touchmove carries the real contact point after pointercancel.
+    // Some OEM stacks deliver button:-1 with force 0 but buttons 1. A captured
+    // pointer remains active until its own pointerup, not a hardware-clock cutoff.
+    if(Math.hypot(dx,dy)>=6){p.moved=true;p.word=null;e.preventDefault();dragPenRange(p,e);}
+  },{capture:true,passive:false});
+  function dragPenRange(p,e,override){
+    var at=override||learnPoint(p.learn,e.clientX,e.clientY),cur=at.word;if(!cur)return;
+    var range=penRangeFor(p.learn,cur,1,at.cp);if(range)applyPenRange(range,p.learn);
+  }
+  document.addEventListener('pointerup',function(e){
+    if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
+    var p=penRange;if(p.type==='pen')dragPenRange(p,e);
+    if(p.handled){if(e.cancelable)e.preventDefault();clearPenRange(p);}else if(p.moved)clearPenRange(p);
+  },true);
+  // Android may send pointercancel with x=y=0 when native panning begins.
+  // touchmove still has the contact point. Read coordinates there, and accept
+  // touchend as the release for that same contact.
+  var touchCoords = null;
+  function touchSample(e,ending){
+    if(!penRange||penRange.type!=='touch')return false;
+    var list=(e.type==='touchstart'||e.type==='touchmove')?e.touches:e.changedTouches;
+    var p=penRange,t=null;for(var i=0;i<(list||[]).length;i++){var q=list[i];if(q&&q.identifier===p.touchId){t=q;break;}}
+    if(!t)return false;
+    var x,y,dx,dy;if(t){x=t.clientX;y=t.clientY;dx=x-p.sx;dy=y-p.sy;}
+    if(ending&&touchCoords&&touchCoords.id===p.touchId&&t&&!t.clientX&&!t.clientY){x=touchCoords.x;y=touchCoords.y;dx=x-p.sx;dy=y-p.sy;}
+    p.x=x;p.y=y;touchCoords={id:p.touchId,x:x,y:y};
+    if(!p.handled&&(Math.abs(dy)>Math.max(5,Math.abs(dx)*0.85)&&Math.abs(dy)>8)){clearPenRange();return false;}
+    if(Math.hypot(dx,dy)>=6){p.moved=true;p.word=null;dragPenRange(p,{clientX:x,clientY:y});}
+    return p.handled;
+  }
+  document.addEventListener('touchstart',function(e){
+    if(e.touches.length===1)touchCoords={id:e.touches[0].identifier,x:e.touches[0].clientX,y:e.touches[0].clientY,learn:e.target.closest&&e.target.closest('.learnable')};
+    if(e.touches.length===1&&!penRange)selectionGesture={source:'contact'};
+    touchSample(e,false);
+    // Some Chromium builds fire pointerdown before their window touchstart.
+    // The touch identifier is the primary contact, reconcile once it is known.
+    if(penRange&&penRange.type==='touch'&&penRange.touchId==null&&e.touches.length===1)penRange.touchId=touchCoords.id;
+  },{capture:true,passive:true});
+  document.addEventListener('touchmove',function(e){touchSample(e,false);},{capture:true,passive:true});
+  document.addEventListener('pointercancel',function(e){
+    if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
+    // The touch stream owns contacts from touchdown to liftoff. Pointercancel
+    // is only notification that the browser claimed native scrolling.
+    if(penRange.type==='touch')return;
+    clearPenRange(penRange);
+  },true);
+  document.addEventListener('touchend',function(e){
+    if(!penRange||penRange.type!=='touch')return;
+    var p=penRange;touchSample(e,true);
+    if(p.moved&&p.handled){pendingRange=p.range.cloneRange();paintHighlight(pendingRange,p.learn);}
+    clearPenRange(p);touchCoords=null;
+  },true);
+  document.addEventListener('touchcancel',function(e){touchCoords=null;},{capture:true,passive:true});
   function learnPoint(learn, x, y) {
     return { word: penWord(learn, x, y), cp: rangeFromPoint(x, y, learn) };
   }
-  function finishPenTouch() {
-    if (!penTouch) return;
-    penTouch.el.removeEventListener('pointerup', endPenRange, true);
-    penTouch.el.removeEventListener('pointercancel', endPenRange, true);
-    penTouch = null;
-  }
-  function endPenRange(e, cancel) {
-    if (!penRange || (penRange.pointer !== e.pointerId && !(penTouch && penTouch.id === e.pointerId))) return;
-    var p = penRange;
-    if (e.currentTarget && penTouch && e.currentTarget !== penTouch.el) return;
-    finishPenTouch();
-    if (e.type === 'pointerup' && p.word && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) >= 8) {
-      p.word = null;
-      var at = learnPoint(p.learn, e.clientX, e.clientY);
-      var r = penRangeFor(p.learn, at.word || penWord(p.learn, e.clientX, e.clientY) || p.learn.querySelector('.w[data-word]'), true, at.cp);
-      if (r) applyPenRange(r, p.learn);
-    }
-    if (p.handled) {
-      e.preventDefault();
-      clearPenRange(p);
-    } else if (p.moved && !p.word) {
-      clearPenRange(p);
-    }
-  }
-  document.addEventListener('pointerup', function (e) { endPenRange(e, false); }, true);
-  document.addEventListener('pointercancel', function (e) { endPenRange(e, true); }, true);
   function touchPoint(e, x, y) {
     if (!penRange || penRange.pointer != null || e.touches.length !== 1) return;
     var x = x == null ? e.touches[0].clientX : x, y = y == null ? e.touches[0].clientY : y;
@@ -7471,29 +7458,16 @@
     var range = penRangeFor(penRange.learn, cur, 1, at.cp);
     if (range) applyPenRange(range, penRange.learn);
   }
-  document.addEventListener('touchstart', function (e) {
-    if (!penRange || penRange.pointer != null || e.touches.length !== 1) return;
-    e.preventDefault();
-  }, { capture: true, passive: false });
-  document.addEventListener('touchmove', function (e) { touchPoint(e); }, { capture: true, passive: false });
-  document.addEventListener('touchend', function (e) {
-    if (!penRange || penRange.pointer == null) return;
-    if (penRange.moved) e.preventDefault();
-    touchPoint(e, penRange.x, penRange.y);
-    clearPenRange(penRange);
-  }, true);
-  document.addEventListener('touchcancel', function (e) {
-    if (!penRange || penRange.pointer == null) return;
-    if (penRange.moved) e.preventDefault();
-    clearPenRange(penRange);
-  }, true);
+  // Touch scrolling is never cancelled. A finger selection is driven by its real
+  // pointer trajectory; a pan that the browser cancels rolls back a provisional
+  // horizontal mark and starts scrolling instead of creating a selection.
   document.addEventListener('selectionchange', function () {
     if (penRange && penRange.pointer != null && !penRange.handled) {
       var s = window.getSelection();
       if (s && !s.isCollapsed) try { s.removeAllRanges(); } catch (err) { }
     }
   });
-  document.addEventListener('contextmenu', function (e) { if (penRange && (penRange.handled || penRange.moved)) e.preventDefault(); });
+  document.addEventListener('contextmenu', function (e) { if (selectionGesture || pendingRange || penRange && (penRange.handled || penRange.moved)) e.preventDefault(); });
 
   // ================= 拖选核心（重写版） =================
   // 设计原则：
@@ -7548,22 +7522,43 @@
     return range;
   }
 
-  // 按下：只记录坐标，不做任何词判断
-  document.addEventListener('mousedown', function (e) {
-    if (e.button !== 0) return;
-    if (e.target.closest && e.target.closest('#selBar, #sentCard, #wordCard')) return;
-    if (currentModeBlocksDict()) return;
-
-    var learn = e.target.closest ? e.target.closest('.learnable') : null;
-    if (!learn) return;
-    if (penRange && penRange.learn === learn) clearPenRange();
-
-    draggingSel = true;
-    dragStart = { x: e.clientX, y: e.clientY, learn: learn, word: hitWordAt(e.clientX, e.clientY, learn) };
-    autoRange = null;
-    dragAnchorWord = null;   // 起点词，第一次算出范围时才确定
-    dragTried = false;
-  }, true);
+  // Mouse selection uses a new gesture anchor from this contact.
+  function beginMouseSelection(e){
+    if(e.button!==0||currentModeBlocksDict()||!selectionAllowed(e))return;
+    if(e.pointerType&&e.pointerType!=='mouse')return;
+    if(e.target.closest&&e.target.closest('#selBar, #sentCard, #wordCard, #inkBar, #inkLayer, button, a, input, textarea'))return;
+    var learn=e.target.closest&&e.target.closest('.learnable');if(!learn)return;
+    clearPenRange();
+    if(pendingRange){try{window.getSelection().removeAllRanges();}catch(ignore){}}
+    draggingSel=true;
+    dragStart={learn:learn,x:e.clientX,y:e.clientY,word:penWord(learn,e.clientX,e.clientY)};
+    autoRange=null;dragAnchorWord=dragStart.word;dragTried=false;
+    mouseGesture={id:e.pointerId,word:dragStart.word,x:e.clientX,y:e.clientY,learn:learn};
+    e.preventDefault();
+    try{if(location.protocol!=='file:'&&window.PointerEvent&&e.pointerType)window.getSelection().removeAllRanges();}catch(ignore){}
+  }
+  // Primary pointer owns mouse drags; mousedown only suppresses transient
+  // native selection, keeping the custom range on the same contact stream.
+  document.addEventListener('pointerdown',function(e){
+    if(e.pointerType!=='mouse'||e.button!==0||!e.isPrimary)return;
+    if(!selectionAllowed(e)||!e.target.closest||e.target.closest('#selBar, #sentCard, #wordCard, #inkBar, #inkLayer, button, a, input, textarea'))return;
+    var learn=e.target.closest('.learnable');if(!learn)return;
+    if(penRange)clearPenRange();
+    if(mouseGesture){draggingSel=false;mouseGesture=null;dragStart=null;autoRange=null;}
+    if(pendingRange){try{if(window.getSelection().rangeCount)window.getSelection().removeAllRanges();}catch(ignore){}}
+    hideSelBar();
+    draggingSel=true;dragTried=false;dragAnchorWord=penWord(learn,e.clientX,e.clientY);
+    dragStart={learn:learn,x:e.clientX,y:e.clientY,word:dragAnchorWord};autoRange=null;
+    mouseGesture={id:e.pointerId,word:dragAnchorWord,x:e.clientX,y:e.clientY,learn:learn};
+  },{capture:true});
+  document.addEventListener('selectstart',function(e){
+    if(mouseGesture&&e.target.closest&&e.target.closest('.learnable'))e.preventDefault();
+  });
+  document.addEventListener('mousedown',function(e){
+    if(!mouseGesture||e.isTrusted===false)return; // Pointerdown owns the desktop gesture.
+    if(e.target.closest&&e.target.closest('#inkBar, button, a, input, textarea')){draggingSel=false;mouseGesture=null;dragStart=null;return;}
+    if(e.isTrusted&&e.target.closest&&e.target.closest('.learnable'))e.preventDefault();
+  },true);
 
   var dragAnchorWord = null;
   var dragTried = false;
@@ -7599,14 +7594,44 @@
     });
   }
 
-  document.addEventListener('selectionchange', function () {
-    if (!draggingSel) return;
-    if (currentModeBlocksDict()) return;
-    scheduleRealtime();
+  document.addEventListener('selectionchange',function(){
+    if(penRange||mouseGesture||Date.now()<userSelectionUntil)return;
+    var s=window.getSelection();if(!s||s.isCollapsed)return;
+    // A deliberate hold-and-drag / keyboard selection also stays put until an
+    // explicit outside action. Ignore incidental collapsed notifications.
+    if(!selectionGesture)selectionGesture={source:'native'};
+    if(draggingSel)scheduleRealtime();
   });
 
+  document.addEventListener('pointermove',function(e){
+    if(!mouseGesture||e.pointerId!==mouseGesture.id)return;
+    if(e.pointerType&&e.pointerType!=='mouse')return;
+    var g=mouseGesture,x=e.clientX,y=e.clientY;
+    // Coalesced pointer samples can precede the first visible motion. Keep the
+    // gesture alive until primary-button release and redraw any changed range.
+    dragTried=true;dragStart={learn:g.learn,x:g.x,y:g.y};
+    var end=penWord(g.learn,x,y);
+    if(end){g.moved=true;var rr=makeRange(g.word||end,end);if(rr){autoRange=rr;applyAutoRange(rr,g.learn);}}
+  },{capture:true,passive:false});
+  document.addEventListener('pointerup',function(e){
+    if(!mouseGesture||e.pointerId!==mouseGesture.id)return;
+    if(e.pointerType&&e.pointerType!=='mouse')return;
+    var g=mouseGesture;
+    var end=penWord(g.learn,e.clientX,e.clientY),range=end&&makeRange(g.word||end,end);
+    // Input.dispatchMouseEvent reports buttons:0 on its compatibility move/up
+    // events; the primary pointer and its movement are still the selection.
+    if(!(g.moved&&range&&/\S/.test(range.toString())))return;
+    mouseGesture=null;applyAutoRange(range,g.learn);draggingSel=false;dragStart=null;dragAnchorWord=null;dragTried=false;autoRange=null;
+    if(g.moved){suppressClickUntil=Date.now()+350;if(e.cancelable)e.preventDefault();}
+    // Keep the chosen range in pendingRange. Only release the browser's
+    // incidental character selection, never the toolbar's custom highlight.
+    try{var s=window.getSelection();if(s&&!s.isCollapsed)s.removeAllRanges();}catch(ignore){}
+  },true);
+  document.addEventListener('pointercancel',function(e){
+    if(mouseGesture&&e.pointerId===mouseGesture.id){mouseGesture=null;draggingSel=false;dragStart=null;autoRange=null;}
+  },true);
   document.addEventListener('mousemove', function (e) {
-    if (!draggingSel || !dragStart) return;
+    if (!draggingSel || !dragStart||mouseGesture&&e.pointerType==='mouse') return;
     if (currentModeBlocksDict()) return;
 
     var cx = e.clientX, cy = e.clientY;
@@ -7644,6 +7669,8 @@
   });
 
   document.addEventListener('mouseup', function (e) {
+    if(mouseGesture)return;
+    if(selectionGesture)return;
     var wasDragging = draggingSel;
     var hadRange = !!autoRange;
 
@@ -7690,6 +7717,11 @@
   });
 
   // 关闭选区工具条
+  document.addEventListener('pointerdown', function (e) {
+    if (!el.selbar || el.selbar.hidden) return;
+    if(e.target.closest&&(e.target.closest('#selBar,#sentCard,#wordCard')))return;
+    hideSelBar();
+  },true);
   document.addEventListener('mousedown', function (e) {
     if (!el.selbar || el.selbar.hidden) return;
     if (e.target.closest && e.target.closest('#selBar')) return;
@@ -7702,19 +7734,21 @@
   if (el.selbar) {
     var selTouch = null;
     el.selbar.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch') selTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, btn: e.target.closest('button') };
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') selTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, btn: e.target.closest('button'),type:e.pointerType };
     }, true);
     el.selbar.addEventListener('pointerup', function (e) {
-      if (!selTouch || selTouch.id !== e.pointerId) return;
+      if (!selTouch || selTouch.id !== e.pointerId || selTouch.type!==e.pointerType) return;
       var press = selTouch;
       selTouch = null;
       var btn = e.target.closest ? e.target.closest('button') : null;
       if (!btn || btn !== press.btn || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 13) return;
+      if(e.pointerType==='pen'&&!btn.contains(e.target))return;
       e.preventDefault();
       e.stopImmediatePropagation();
       btn.click();
     }, true);
     el.selbar.addEventListener('pointercancel', function () { selTouch = null; }, true);
+    el.selbar.addEventListener('pointerleave',function(e){if(e.pointerType==='pen'&&selTouch&&selTouch.id===e.pointerId)selTouch=null;});
     el.selbar.addEventListener('mousedown', function (e) {
       e.preventDefault();   // 防止选区被清掉
       e.stopPropagation();

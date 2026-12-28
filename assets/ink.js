@@ -637,8 +637,8 @@
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
       return Array.isArray(all[pageKey()]) ? all[pageKey()].filter(function (s) {
-        return s && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
-      }) : [];
+        return s && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || s.type === 'track' && typeof s.trackTool === 'string' && s.trackTool!=='eraser' && Array.isArray(s.pts) || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
+      }).map(function(s){if(s&&s.type==='track'){delete s.scratch;delete s.painted;}return s;}) : [];
     } catch (e) { return []; }
   }
   function saveStrokes() {
@@ -898,12 +898,12 @@
 
   /** 从事件取画布坐标 */
   function canvasPos(e) {
-    var r = state.canvas.getBoundingClientRect();
+    // getBoundingClientRect is in the visual viewport; scroll and pinch zoom must
+    // both be accounted for, or the ink is displaced from the physical nib.
+    var r = state.canvas.getBoundingClientRect(), d = state.dpr || 1;
     var cx = (e.clientX !== undefined) ? e.clientX : (e.touches && e.touches[0].clientX);
     var cy = (e.clientY !== undefined) ? e.clientY : (e.touches && e.touches[0].clientY);
-    // 画布锚定在文档原点（absolute），rect 已包含滚动偏移，
-    // 相减得到的就是文档坐标，滚动后仍然正确
-    return [cx - r.left, cy - r.top];
+    return [(cx - r.left) * state.canvas.width / (r.width * d), (cy - r.top) * state.canvas.height / (r.height * d)];
   }
 
   /** 组装 canvas 的 font 字符串 */
@@ -1221,29 +1221,69 @@
     redraw();
   }
 
+  // Each real lift can recapacitate the next palm contact. Whole-document tiles
+  // keep panning cheap and avoid full-document rasterisation on tablet GPUs.
+  var inkTracks = new WeakMap(), inkBatch=[];
+  function inkDamage(note){
+    if(!note||!Array.isArray(note.pts)||!note.pts.length)return null;
+    var first=note.pts.findIndex(p=>p[0]>=0),pts=note.pts.slice(Math.max(0,first)),tail=pts.at(-1);
+    if(first<0||!isFinite(tail[0])||!isFinite(tail[1])||tail[0]===-2)return pts.slice(-1).length?[[-30,-30,30,30]]:null;
+    var w=note.w||3.2,pad=w/2+3;return [[tail[0]-pad,tail[1]-pad,tail[0]+pad*2,tail[1]+pad*2]];
+  }
+  function paintInk(g,note){
+    if(!note||!Array.isArray(note.pts))return;
+    var erase=note.trackTool==='eraser'||note.tool==='eraser',raw=note.pts,w=note.w||(erase?24:3.2),p=state.dpr||window.devicePixelRatio||1;
+    var ts=note.type==='track'&&!inkBatch.length?note:null;
+    var from=note.partStart||0,base=from>0?raw[from]:raw[0];
+    if(!base||base.length<2||!isFinite(base[0])||!isFinite(base[1])||base[0]<0)return;
+    var scratch=ts&&note.scratch;
+    if(ts&&scratch){sync();return;}
+    if(ts){scratch=new OffscreenCanvas(state.canvas.width,state.canvas.height);note.scratch=scratch;}
+    var d=(scratch&&scratch.getContext('2d'))||g;
+    d.setTransform(p,0,0,p,0,0);d.globalAlpha=erase?1:note.alpha??1;d.strokeStyle=d.fillStyle=erase?'#000':note.color||'#1d1d1f';d.lineWidth=w;d.lineCap=d.lineJoin='round';d.beginPath();
+    for(var i=from;i<raw.length;i++){
+      var t=raw[i];if(!t||t.length<2||!isFinite(t[0])||!isFinite(t[1])||t[0]<0)continue;
+      if(i===from||raw[i-1][0]===-2){d.moveTo(t[0],t[1]);if(i===raw.length-1){d.arc(t[0],t[1],w/2,0,Math.PI*2);d.fill();}}
+      else {d.lineTo(t[0],t[1]);if(i===raw.length-1)d.stroke();}
+    }
+    if(ts)sync();
+    function sync(){
+      // Composite each incremental stroke once. Do not stroke cumulative paths.
+      g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation=erase?'destination-out':'source-over';g.drawImage(scratch,0,0);g.restore();
+    }
+  }
   /** 重放所有笔画（半透明笔分组合成，保证涂多遍不加深） */
   function paintNative(g,note){
     if(!note)return;g.save();
+    if(note.type==='track'){g.restore();paintInk(state.ctx,note);return;}
     if(note.type==='beauty'){
       var b=window.CETInkBeauty;if(b&&b.paint)g.save(),b.paint(g,note),g.restore();return;
     }
     if(note.type==='text'){window.CETInkPort.text&&window.CETInkPort.text.paint&&window.CETInkPort.text.paint(g,note);return;}
     if(note.type==='inkhand-index')return;
     if(note.type==='inkhand'&&note.points){g.save();g.strokeStyle=note.color||'#1d1d1f';g.lineWidth=note.w||2;g.lineCap='round';g.lineJoin='round';g.stroke(new Path2D('M'+note.points.join(' L')));g.restore();return;}
-    if(typeof note.tool!=='string'||!Array.isArray(note.pts))return;
-    var raw=note.pts;g.beginPath();for(var i=0;i<raw.length;i++){var p=raw[i];if(p.length<2||!isFinite(p[0])||!isFinite(p[1]))continue;if(i===0||p[0]===-2&&p[1]===-2)g.moveTo(p[0],p[1]);else g.lineTo(p[0],p[1]);}
-    var erase=note.tool==='eraser';g.globalCompositeOperation=erase?'destination-out':'source-over';g.globalAlpha=erase?1:note.alpha??1;g.strokeStyle=erase?'#000':note.color||'#1d1d1f';g.fillStyle=g.strokeStyle;g.lineWidth=Math.max(1,note.w||(erase?24:3.2));g.lineCap=g.lineJoin='round';
-    if(raw.length===1){g.arc(raw[0][0],raw[0][1],g.lineWidth/2,0,Math.PI*2);g.fill();}else g.stroke();
+    if(note.type!=='track'){g.restore();paintInk(g,note);return;}
     g.restore();
+    paintInk(g,note);
   }
   function redraw(){
     var g=state.ctx;if(!g)return;
     g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,state.canvas.width,state.canvas.height);g.restore();
+    // Keep a cumulative surface per wide brush; pointerup never invalidates it.
     if(window.CETInkPort&&window.CETInkPort.brushes){
       // The canvas shares document coordinates with the text. Its backing store
       // has the same CSS size, including on high-DPI or scrolled pages.
       var dpr=state.dpr||window.devicePixelRatio||1;
-      g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.lineWidth=3.2;g.lineCap=g.lineJoin='round';state.strokes.forEach(function(note){paintNative(g,note);});g.restore();return;
+      // Thick transparent strokes retain one context across redraws. Each tile
+      // clips the damaged area; classic pens use a small cache below.
+      g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+      for(var ty=0;ty<state.canvas.height;ty+=256)for(var tx=0;tx<state.canvas.width;tx+=256){
+        var tw=Math.min(256,state.canvas.width-tx),th=Math.min(256,state.canvas.height-ty);
+        inkBatch.push(g);state.ctx=g;
+        g.save();g.beginPath();g.rect(tx,ty,tw,th);g.clip();g.setTransform(dpr,0,0,dpr,-tx,-ty);
+        state.strokes.forEach(function(note){paintNative(g,note);});g.restore();
+      }
+      state.ctx=g;state.strokes.forEach(function(n){if(n.scratch)n.painted=true;});inkBatch=[];g.restore();return;
     }
   }
 
@@ -1259,15 +1299,16 @@
   function startStroke(e){
     if(!state.on||state.drawing||state.tool==='exit')return;
     var eraser=state.tool==='eraser',point=canvasPos(e),tool=state.tool;
-    if(eraser&&!state.strokes.length)return;
+    if(eraser&&!state.strokes.some(function(s){return s.tool!=='eraser';}))return;
     if(state.wipeBackup)state.wipeBackup=null;
     state.drawing=true;state.gestureId=e.pointerId;state.last=point;state.erasing=eraser;
+    state.lastPointer={id:e.pointerId,type:e.pointerType};
     if(eraser){
       state.strokes.push({tool:'eraser',w:widthOf('eraser',state.size),pts:[[point[0],point[1],e.timeStamp||0]]});
       window.CETInkPort.brushes.start(e,point);
     }else{
       state.eraseBackup=null;
-      state.strokes.push({tool:tool,color:state.color,w:widthOf(tool,state.size),alpha:tool==='marker'?.24:tool==='hiliter'?.32:1,pts:[[point[0],point[1],e.timeStamp||0]]});
+      state.strokes.push({type:'track',trackTool:tool,color:state.color,w:widthOf(tool,state.size),alpha:tool==='marker'?.24:tool==='hiliter'?.32:1,pts:[[point[0],point[1],e.timeStamp||0]]});
     }
     redraw();
   }
@@ -1276,6 +1317,9 @@
     var active=state.strokes[state.strokes.length-1];if(!active)return;
     if(state.erasing){window.CETInkPort.brushes.extend(e,active);return;}
     if(e.pointerType==='mouse'&&e.buttons===0)return;
+    // Do not merge real pen-up/pen-down pauses into a straight bridge. Only smooth
+    // sub-2px jitter from the same contact, retaining gaps of longer time.
+    if(e.timeStamp&&active.pts.length&&active.pts[active.pts.length-1][2]&&e.timeStamp-active.pts[active.pts.length-1][2]>110)active.pts.push([-2,-2,e.timeStamp||0],active.pts[active.pts.length-1].slice());
     var p=canvasPos(e),prev=active.pts[active.pts.length-1],n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
     for(var i=1;i<=n;i++)active.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
     state.last=p;redraw();
@@ -1283,8 +1327,9 @@
   function endStroke(e){
     if(!state.drawing)return;
     document.removeEventListener('pointermove',moveStroke,true);document.removeEventListener('pointerup',endStroke,true);document.removeEventListener('pointercancel',endStroke,true);
-    var pointer=state.gestureId;if(state.canvas)state.canvas.__inkCapture=null;
-    if(e&&e.pointerId!==pointer)return;
+    var pointer=state.gestureId;if(e&&e.pointerId!==pointer)return;
+    if(state.canvas){state.canvas.__inkCapture=null;try{if(state.canvas.hasPointerCapture(pointer))state.canvas.releasePointerCapture(pointer);}catch(ignore){}}
+    if(handling){handling=false;state.canvas.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';}
     if(e&&e.type==='pointerup')moveStroke(e);
     var active=state.strokes[state.strokes.length-1];
     if(state.erasing){
@@ -1671,6 +1716,7 @@
       state.canvas.style.cursor='crosshair';state.canvas.style.touchAction='manipulation';state.canvas.style.pointerEvents='';
 
       resetBarPos();state.tool='pen';state.toolbarFolded=false;state.barFolded=false;state.eraseBackup=null;state.drawing=false;state.erasing=false;
+      state.barPos={x:Math.max(8,window.innerWidth-428),y:Math.max(96,window.innerHeight-370)};
       bar.hidden=false;bar.classList.remove('polished','ik-folded');
       replaceBar();bar.classList.add('polished');
       applyBarState(bar);
@@ -1770,59 +1816,71 @@
     }
   }
 
+  var pan=null,handling=false;
   function bindCanvasEvents(){
-    var cv=state.canvas;if(!cv||cv.__bound)return;cv.__bound=true;var pan=null;
-    function syncTool(){
-      cv.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';
-      cv.style.touchAction='manipulation';
-    }
+    var cv=state.canvas;if(!cv||cv.__bound)return;cv.__bound=true;pan=null;handling=false;
     function releasePan(){
       if(!pan)return;
       try { cv.releasePointerCapture(pan.id); } catch(ignore){}
-      cv.style.cursor='grab';pan=null;
+      cv.style.cursor='grab';pan=null;handling=false;
     }
-    cv.addEventListener('pointerdown',function(e){
-      if(!state.on||(e.pointerType==='mouse'&&e.button!==0))return;
+    // Capture inside the pointerdown handler so movement which stays over a
+    // moving child, iframe or page edge still belongs to the active stroke.
+    function startPen(e){
+      var cv=state.canvas,was=pan;
       if(pan)releasePan();
-      syncTool();
-      // A single finger scrolls; drawing needs a pen, the mouse, or an explicit finger eraser.
-      // Keep finger edits deliberately separate from scrolling so a resting palm cannot draw.
       if(e.pointerType==='touch'&&state.tool!=='eraser')return;
-      if(state.tool==='move'){
-        pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:scrollX,top:scrollY};
-        cv.style.cursor='grabbing';
-        try { cv.setPointerCapture(e.pointerId); } catch(ignore){}
-        return;
+      if(e.pointerType==='mouse'&&e.button!==0)return;
+      if(state.tool==='move'&&e.pointerType!=='touch'){
+        pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:scrollX,top:scrollY,type:e.pointerType};
+        cv.style.cursor='grabbing';try{cv.setPointerCapture(e.pointerId);}catch(ignore){}
+        handling=true;return;
       }
-      cv.__inkCapture=e.pointerId;
+      if(state.drawing){beginCanvasGesture();}
+      handling=true;
       try{cv.setPointerCapture(e.pointerId);}catch(ignore){}
+      cv.__inkCapture=e.pointerId;
       document.addEventListener('pointermove',moveStroke,true);
       document.addEventListener('pointerup',endStroke,true);
       document.addEventListener('pointercancel',endStroke,true);
       e.preventDefault();startStroke(e);
+    }
+    cv.__startPen=startPen;
+    cv.addEventListener('pointerdown',function(e){
+      if(!state.on)return;startPen(e);
     });
-    cv.addEventListener('pointermove',function(e){
-      if(pan&&e.pointerId===pan.id){scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return;}
-      if(!state.drawing||e.pointerId!==state.gestureId)return;
-      e.preventDefault();moveStroke(e);
-    });
-    cv.addEventListener('pointerup',function(e){
-      if(pan&&e.pointerId===pan.id)releasePan();
-      if(state.drawing)endStroke(e);
-    });
-    cv.addEventListener('pointercancel',function(e){
-      if(pan&&e.pointerId===pan.id)releasePan();
-      if(state.drawing)endStroke(e);
-    });
-    cv.addEventListener('lostpointercapture',function(e){
-      if(pan&&e.pointerId===pan.id){pan=null;cv.style.cursor='grab';}
-      if(state.drawing&&state.gestureId===e.pointerId)endStroke(e);
-    });
-    var bar=document.getElementById('inkBar');
-    if(bar){var syncPointer=function(){syncTool();};
-      bar.addEventListener('pointerdown',syncPointer,true);bar.addEventListener('click',syncPointer,true);}
     cv.__endPointer=function(){releasePan();if(state.drawing)endStroke();};
     window.addEventListener('resize',function(){if(state.on)resize();});
+    var overlay=document.getElementById('inkLayer');
+    if(overlay&&!overlay.__cec){
+      overlay.__cec=true;
+      overlay.addEventListener('pointermove',function(e){
+        if(!state.on)return;
+        if(pan&&e.pointerId===pan.id){if(e.cancelable)e.preventDefault();scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return;}
+        if(!state.drawing||e.pointerId!==state.gestureId)return;
+        if(e.pointerType==='mouse'&&e.buttons===0)return;
+        if(e.cancelable)e.preventDefault();moveStroke(e);
+      },{passive:false});
+      var end=function(e){
+        if(!state.on)return;
+        if(pan&&e.pointerId===pan.id){releasePan();}
+        if(state.drawing&&state.gestureId===e.pointerId){if(e.cancelable)e.preventDefault();endStroke(e);}
+      };
+      overlay.addEventListener('pointerup',end,true);
+      overlay.addEventListener('pointercancel',end,true);
+      overlay.addEventListener('lostpointercapture',function(e){if(pan&&e.pointerId===pan.id)releasePan();});
+      overlay.addEventListener('pointerdown',function(e){
+        if(e.target!==state.canvas)return;
+        if(!state.on)return;
+        // Let the pointer bubble to the canvas handler so the same event is
+        // captured on the canvas path and never processed twice.
+        if(e.target===state.canvas)return;
+      },true);
+      // When an Android WebView withdraws a pointer via motion history instead of
+      // pointermove, absorb all co-located events without dropping the pen's tail.
+      var absorb=function(e){if(!state.on||e.pointerType==='touch'&&state.tool!=='eraser')return;if(e.pointerType==='mouse')return;e.preventDefault();};
+      ['touchstart','touchmove','touchend','touchcancel'].forEach(function(n){overlay.addEventListener(n,absorb,{capture:true,passive:false});});
+    }
   }
   function bindFab(){
     var fab=document.getElementById('cetInkFab');if(!fab||fab.__cetBrush)return;
