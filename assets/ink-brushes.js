@@ -11,38 +11,32 @@
   function snapshot(arr){return arr.map(clone);}
   function parts(s){const out=[];let run=[];for(const p of s.pts){if(p[0]===-2&&p[1]===-2){if(run.length)out.push(run);run=[];}else {const last=run[run.length-1];if(!last||last[0]!==p[0]||last[1]!==p[1])run.push(p);}}if(run.length)out.push(run);return out;}
   function cuts(run,eraser,r){
-    // Exact capsule clip in logical canvas coordinates. Stroke width is retained
-    // on the saved vector so clear, fractional DPR and re-selected tools agree.
-    const path=[],raw=eraser.pts;if(!raw||!raw.length)return [run];
-    for(let i=0;i<raw.length;i++){const p=raw[i];if(p[0]<0||!Number.isFinite(p[0])||!Number.isFinite(p[1]))continue;if(!path.length||Math.hypot(p[0]-path[path.length-1][0],p[1]-path[path.length-1][1])>1e-8)path.push([p[0],p[1]]);}
-    if(!path.length||r<=0)return [run];
-    // Clip each pen segment against the actual union of discs swept along the
-    // eraser. The two crossing radii bound a hole; kept lengths form pen-up gaps.
-    const result=[];
-    for(let i=0;i+1<run.length;i++){
-      const a=run[i],b=run[i+1],dx=b[0]-a[0],dy=b[1]-a[1],A=dx*dx+dy*dy;let cuts=[];
-      if(A<1e-12)continue;
-      for(let j=0;j<path.length;j++){
-        const wx=a[0]-path[j][0],wy=a[1]-path[j][1],C=wx*wx+wy*wy-r*r,D=wx*dx+wy*dy,disc=D*D-A*C;if(disc>0){const root=Math.sqrt(disc);for(const t of [(-D-root)/A,(-D+root)/A])if(t>0&&t<1)cuts.push(t);}
-
+    // Sweep a circular eraser mask; original geometry outside the mask is untouched.
+    var contacts=(eraser.pts||[]).filter(function(q){return q&&Number.isFinite(q[0])&&Number.isFinite(q[1])&&q[0]>=0;}).map(function(q){return [q[0],q[1]];});
+    var radius=Number(r);if(!contacts.length||!run.length||!Number.isFinite(radius)||radius<=0)return [run];
+    var centers=contacts.slice();for(var j=0;j+1<contacts.length;j++){var p=contacts[j],q=contacts[j+1],dx=q[0]-p[0],dy=q[1]-p[1],n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/Math.max(.5,radius*.1)));for(var ik=1;ik<n;ik++)centers.push([p[0]+dx*ik/n,p[1]+dy*ik/n]);}
+    function covered(x,y){for(var i=0;i<centers.length;i++){var dx=x-centers[i][0],dy=y-centers[i][1];if(dx*dx+dy*dy<radius*radius)return true;}return false;}
+    var result=[],pending=[],radius2=radius*radius;
+    function emitRun(){if(pending.length)result.push(pending);pending=[];}
+    function addSample(a,b,t){var endpoint=a[0]+(b[0]-a[0])*t,x1=a[1]+(b[1]-a[1])*t;if(!pending.length||Math.hypot(pending[pending.length-1][0]-endpoint,pending[pending.length-1][1]-x1)>1e-7)pending.push([endpoint,x1,a[2]]);}
+    for(var i=0;i+1<run.length;i++){
+      var a=run[i],b=run[i+1],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.max(1,Math.ceil(Math.hypot(dx,dy)/Math.max(.5,radius*.2)));if(!Number.isFinite(L))continue;
+      // Classify each pen edge interval using actual distance to one of the
+      // contact masks. Tangent intersections are found analytically only where
+      // both endpoint and midpoint disagree; no unrelated sample can be dropped.
+      for(var j=0;j<L;j++){var u=j/L,v=(j+1)/L;var p=covered(a[0]+dx*u,a[1]+dy*u),q=covered(a[0]+dx*v,a[1]+dy*v);
+        var ts=null;
+        if(p!==q||!p&&!q){
+          var boundary=null;for(var c=0;c<contacts.length;c++){var x=a[0]-contacts[c][0],y=a[1]-contacts[c][1],D=x*dx+y*dy;var C=x*x+y*y-radius2;var discr=D*D-(dx*dx+dy*dy)*C;if(discr>0){var root=Math.sqrt(discr),den=dx*dx+dy*dy;for(var k=0;k<2;k++){var tt=(k? -D+root:-D-root)/den;if(tt>u&&tt<v)(boundary||(boundary=[])).push(tt);}}}
+          if(boundary){boundary.sort(function(a,b){return a-b;});ts=[u].concat(boundary,[v]);}else if(p!==q){var uu=u,vv=v;for(var k=0;k<10;k++){var mid=(uu+vv)/2;if(covered(a[0]+dx*mid,a[1]+dy*mid)===p)uu=mid;else vv=mid;}ts=[u,(uu+vv)/2,v];}
+        }
+        if(ts){for(var k=0;k+1<ts.length;k++){var m=(ts[k]+ts[k+1])/2;if(covered(a[0]+dx*m,a[1]+dy*m))emitRun();else {addSample(a,b,ts[k]);addSample(a,b,ts[k+1]);}}}
+        else if(p)emitRun();else {addSample(a,b,u);addSample(a,b,v);}
       }
-      if(!cuts.length)continue;
-      cuts.sort((a,b)=>a-b);let previous=0,part=[];
-      if(cuts[0]>1e-9)cuts.unshift(0);
-      if(cuts[cuts.length-1]<1-1e-9)cuts.push(1);
-      for(let j=1;j<cuts.length;j++){
-        const t=cuts[j];if(t-previous<1e-9)continue;
-        const mx=a[0]+dx*(previous+t)/2,my=a[1]+dy*(previous+t)/2;let erased=false;
-        for(let k=0;k<path.length;k++)if((mx-path[k][0])**2+(my-path[k][1])**2<r*r){erased=true;break;}
-        if(erased){if(part.length){result.push(part);part=[];}}
-        else {if(!part.length)part.push([a[0]+dx*previous,a[1]+dy*previous,a[2]]);part.push([a[0]+dx*t,a[1]+dy*t,a[2]]);}
-        previous=t;
-      }
-      if(part.length)result.push(part);
     }
-    if(!result.length)return [];
-    if(result.length===1&&result[0].length===run.length&&result[0].every((p,i)=>p[0]===run[i][0]&&p[1]===run[i][1]))return [run];
-    return result;
+    emitRun();
+    if(result.length===1&&result[0].length===run.length&&result[0].every(function(p,i){return p[0]===run[i][0]&&p[1]===run[i][1];}))return [run];
+    return result.map(function(s){return s.filter(function(p,index){return index===0||index===s.length-1||p[2]!==undefined;});});
   }
   function cut(old,c){
     if(!isInk(old)||!Array.isArray(c.pts))return null;
@@ -60,11 +54,13 @@
   }
   function extend(e,s){
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
-    for(let i=state.strokes.length-1;i>=0;i--){const old=state.strokes[i];if(old===s||!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes[i]=reduced;}
-    redraw();
+    const r=Number(s.w)||width('eraser',1),last=s._last||(s._last={x:s.pts[0][0],y:s.pts[0][1]});
+    const end=s.pts[s.pts.length-1];if(!end||!Number.isFinite(end[0])||!Number.isFinite(end[1])||end[0]<0)return;
+    if(Math.hypot(end[0]-last.x,end[1]-last.y)>.1){last.x=end[0];last.y=end[1];for(let i=state.strokes.length-1;i>=0;i--){const old=state.strokes[i];if(old===s||!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes[i]=reduced;}redraw();}
   }
   function finish(s){
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
+    delete s._last;
     state.strokes=state.strokes.filter(n=>n.tool!=='eraser');
     if(state.eraseBackup&&snapshot(state.eraseBackup.strokes).some(n=>n.pts&&n.pts.length||n.type==='text'||n.type==='beauty'||n.points))state.eraseBackup.pending=false;else state.eraseBackup=null;
     saveStrokes();redraw();

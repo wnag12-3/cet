@@ -553,12 +553,39 @@
     });
   }
 
-  function positionWordCard(anchor) {
+  function getFloatingCards(fixed){return Array.prototype.slice.call(document.querySelectorAll('#wordCard,#sentCard')).concat(Array.prototype.slice.call(document.querySelectorAll('.ink-card,.cet-card'))).filter(function(c,i,a){return a.indexOf(c)===i&&!!c.querySelector('.wc-head,.sc-head,header,.card-head,.wc-word');});}
+  function fitFloatingCard(card,x,y){
+    if(!card||!document.body.contains(card))return false;
+    var vw=window.innerWidth||document.documentElement.clientWidth,vh=innerHeight||(window.visualViewport?window.visualViewport.height:0);
+    var maxW=Math.max(120,vw-12),maxH=Math.max(100,vh-8);
+    card.style.setProperty('left','0px','important');card.style.setProperty('top','0px','important');card.style.setProperty('right','auto','important');card.style.setProperty('bottom','auto','important');card.style.setProperty('transform','none','important');
+    var r=card.getBoundingClientRect(),w=r.width,h=r.height;if(!w||!h)return false;
+    card._cetPosition={x:Math.max(0,Math.min(Math.max(0,maxW-w),Math.round(x))),y:Math.max(0,Math.min(Math.max(0,maxH-h),Math.round(y)))};
+    card.style.setProperty('left',card._cetPosition.x+'px','important');card.style.setProperty('top',card._cetPosition.y+'px','important');card.style.width=w>maxW?maxW+'px':'';if(w>maxW)card._cetPosition.x=0;
+    if(!card.__cetResizeBound){card.__cetResizeBound=true;var refit=function(){if(dragCardRecord||card.hidden||!card._cetPosition)return;var q=card._cetPosition;fitFloatingCard(card,q.x,q.y);};if(window.ResizeObserver){var lastH=0,lastW=0;card.__cetRO=new ResizeObserver(function(entries){var e=entries[0]&&entries[0].contentRect;if(!e||!e.width||!e.height)return;if(Math.abs(e.height-lastH)>.3||Math.abs(e.width-lastW)>.3){lastH=e.height;lastW=e.width;refit();}});card.__cetRO.observe(card);}if(document.fonts&&document.fonts.ready)document.fonts.ready.then(refit);}
+    return true;
+  }
+  function bindCardHeaders(card){
+    if(!card)return;
+    var heads=card.querySelectorAll('.wc-head,.sc-head,header,.card-head');Array.prototype.forEach.call(heads,function(head){
+      if(head.__cetDragged)return;if(!head.textContent.trim())return;head.__cetDragged=true;head.setAttribute('data-card-move','');head.classList.add('card-drag');if(!head.querySelector('.card-grip')){var grip=document.createElement('span');grip.className='card-grip';grip.setAttribute('aria-hidden','true');grip.textContent='⠿';head.insertBefore(grip,head.firstChild);}
+      head.addEventListener('mousedown',function(e){if(e.target.closest('button,a,input,textarea,select,[contenteditable]'))return;e.preventDefault();e.stopPropagation();});
+    });
+  }
+  function saveCardPositions(){
+    try{var all={},list=getFloatingCards();for(var i=0;i<list.length;i++){var c=list[i],r=c._cetPosition;if(!r)continue;var key=c.id||c.className.split(/\s+/).find(function(n){return n!=='card-moving';});if(key)all[key]=r;}var prev={};try{prev=JSON.parse(localStorage.getItem('cet_floating_cards')||'{}')||{};}catch(ignore){}Object.keys(all).forEach(function(k){prev[k]=all[k];});localStorage.setItem('cet_floating_cards',JSON.stringify(prev));}catch(ignore){}
+  }
+  function showFloatingCard(card){
+    if(!card)return;card.hidden=false;bindCardHeaders(card);
+    var pos=null;try{var all=JSON.parse(localStorage.getItem('cet_floating_cards')||'{}');pos=all[card.id];}catch(ignore){}
+    if(pos&&Number.isFinite(pos.x)&&Number.isFinite(pos.y)){fitFloatingCard(card,pos.x,pos.y);return true;}return false;
+  }
+  function positionWordCard(anchor, keepPosition) {
     if (!el.wcard || !anchor) return;
-    var r = anchor.getBoundingClientRect();
     var card = el.wcard;
-    card.style.visibility = 'hidden';
-    card.hidden = false;
+    card.style.visibility = 'hidden';card.hidden = false;
+    if (showFloatingCard(card)) {card.style.visibility='';return;}
+    var r = anchor.getBoundingClientRect();
     var cw = card.offsetWidth, ch = card.offsetHeight;
     var vw = window.innerWidth, vh = window.innerHeight;
     var left = r.left + r.width / 2 - cw / 2;
@@ -566,7 +593,7 @@
     var top = r.bottom + 8;
     if (top + ch > vh - 10) top = Math.max(10, r.top - ch - 8);
     card.style.left = Math.round(left) + 'px';
-    card.style.top = Math.round(top) + 'px';
+    card.style.top = Math.round(top) + 'px';fitFloatingCard(card,left,top);
     card.style.visibility = '';
   }
 
@@ -587,7 +614,7 @@
       if (holder) ctxText = extractSentenceAround(holder, anchor);
     } catch (e) { ctxText = ''; }
 
-    var h = '<div class="wc-head">';
+    var h = '<div class="wc-head" title="按住此处拖动提示框"><span class="card-grip" aria-hidden="true">⠿</span>';
     h += '<span class="wc-word">' + esc(word) + '</span>';
     if (hit && hit.entry.phon) h += '<span class="wc-phon">' + esc(hit.entry.phon) + '</span>';
     h += '<button type="button" class="wc-close" data-wc="close" aria-label="关闭">✕</button>';
@@ -637,14 +664,15 @@
     h += '<button type="button" class="btn ghost sm" data-wc="close">关闭</button>';
     h += '</div>';
 
-    el.wcard.innerHTML = h;
-    wcardCtx = { word: word, key: k, src: src || '', hit: hit };
+    el.wcard.innerHTML = h;wcardCtx = { word: word, key: k, src: src || '', hit: hit };
     var span = anchor;
     if (span && span.classList) span.classList.add('wc-on');
-    positionWordCard(anchor);
+    positionWordCard(anchor,true);bindCardHeaders(el.wcard);
+    var curWord=document.querySelector('.learnable .w.wc-on');if(curWord)curWord.scrollIntoView({block:'nearest',inline:'nearest'});
 
     // AI 增强：默认不自动请求，先给一个「AI 解释」入口，由用户决定
     attachWordAIEntry(word, ctxText || (src || ''));
+    if(el.wcard._cetPosition)fitFloatingCard(el.wcard,el.wcard._cetPosition.x,el.wcard._cetPosition.y);
   }
 
   /**
@@ -747,8 +775,7 @@
       box.innerHTML = renderWordAI(r);
       // 卡片高度变了，重新定位
       var on = card.querySelector('.w.wc-on') || null;
-      var cur = document.querySelector('.learnable .w.wc-on');
-      if (cur) positionWordCard(cur);
+      if (card.querySelector('.wc-head')) bindCardHeaders(card);
     }).catch(function (err) {
       if (token !== wcardAIToken) return;
       if (box.parentNode) box.parentNode.removeChild(box);
@@ -1302,7 +1329,7 @@
     catch (e) { toast('分析失败：' + (e && e.message ? e.message : '未知错误')); return; }
 
     el.scard.innerHTML = renderSentCardLocalBody(text, r, src, '') + sentNoteBlockHTML(text);
-    el.scard.hidden = false;
+    showFloatingCard(el.scard);
     el.scard.scrollTop = 0;
     bindSent3in1();
     bindSent3in1();
@@ -1327,7 +1354,7 @@
     var en = sentenceEngine();
     if (!en) return '';
 
-    var h = '<div class="sc-head">';
+    var h = '<div class="sc-head" title="按住此处拖动提示框"><span class="card-grip" aria-hidden="true">⠿</span>';
     h += '<div class="sc-title">句子分析</div>';
     h += '<button type="button" class="sc-close" data-sc="close" aria-label="关闭">✕</button>';
     h += '</div>';
@@ -1420,7 +1447,7 @@
     var AI = window.CETAI;
     var token = ++sentAIToken;
 
-    var h = '<div class="sc-head">';
+    var h = '<div class="sc-head" title="按住此处拖动提示框"><span class="card-grip" aria-hidden="true">⠿</span>';
     h += '<div class="sc-title">句子分析 <span class="sc-ai-badge">AI</span></div>';
     h += '<button type="button" class="sc-close" data-sc="close" aria-label="关闭">✕</button>';
     h += '</div>';
@@ -1430,13 +1457,14 @@
     h += '<div class="sc-acts"><button type="button" class="btn ghost sm" data-sc="close">关闭</button></div>';
 
     el.scard.innerHTML = h + sentNoteBlockHTML(text);
-    el.scard.hidden = false;
+    showFloatingCard(el.scard);
     el.scard.scrollTop = 0;
 
     AI.analyzeSentence(text).then(function (r) {
       if (token !== sentAIToken) return;
       if (!el.scard || el.scard.hidden) return;
-      el.scard.innerHTML = renderSentCardAIBody(text, r, src);
+      el.scard.innerHTML = renderSentCardAIBody(text, r, src);bindCardHeaders(el.scard);
+      if(el.scard._cetPosition)fitFloatingCard(el.scard,el.scard._cetPosition.x,el.scard._cetPosition.y);
       el.scard.scrollTop = 0;
     }).catch(function (err) {
       if (token !== sentAIToken) return;
@@ -1448,7 +1476,7 @@
           + '<button type="button" class="sc-close" data-sc="close">✕</button></div>'
           + '<div class="sc-sec"><div class="sc-ai-err">AI 分析失败：' + esc(err && err.message ? err.message : '未知错误')
           + '<br>可到「设置」里检查 API Key 或关闭 AI 后使用本地分析。</div></div>';
-        return;
+        bindCardHeaders(el.scard);return;
       }
       var rr;
       try { rr = en.analyze(text); } catch (e) { rr = null; }
@@ -1456,16 +1484,17 @@
         el.scard.innerHTML = '<div class="sc-head"><div class="sc-title">句子分析</div>'
           + '<button type="button" class="sc-close" data-sc="close">✕</button></div>'
           + '<div class="sc-sec"><div class="sc-ai-err">AI 分析失败：' + esc(err && err.message ? err.message : '未知错误') + '</div></div>';
-        return;
+        bindCardHeaders(el.scard);return;
       }
       // 用规则引擎结果兜底，并提示已降级
-      el.scard.innerHTML = renderSentCardLocalBody(text, rr, src, 'AI 不可用（' + esc(err && err.message ? err.message : '请求失败') + '），以下是本地规则分析');
+      el.scard.innerHTML = renderSentCardLocalBody(text, rr, src, 'AI 不可用（' + esc(err && err.message ? err.message : '请求失败') + '），以下是本地规则分析');bindCardHeaders(el.scard);
+      if(el.scard._cetPosition)fitFloatingCard(el.scard,el.scard._cetPosition.x,el.scard._cetPosition.y);
       el.scard.scrollTop = 0;
     });
   }
 
   function renderSentCardAIBody(text, r, src) {
-    var h = '<div class="sc-head">';
+    var h = '<div class="sc-head" title="按住此处拖动提示框"><span class="card-grip" aria-hidden="true">⠿</span>';
     h += '<div class="sc-title">句子分析 <span class="sc-ai-badge">AI</span></div>';
     h += '<button type="button" class="sc-close" data-sc="close" aria-label="关闭">✕</button>';
     h += '</div>';
@@ -6593,7 +6622,8 @@
         return;
       }
       // 已在 mouseup 里补发过查词，这里跳过避免重复
-      if (Date.now() < suppressClickUntil) return;
+      var freshTap=lastWordTap&&lastWordTap.w===wEl&&Date.now()-lastWordTap.at<950;
+      if (Date.now() < suppressClickUntil && !freshTap) return;
       e.preventDefault();
       e.stopPropagation();
       var word = wEl.getAttribute('data-word');
@@ -7229,7 +7259,7 @@
   var draggingSel = false;
   var dragStart = null;          // { x, y, learn }
   var autoRange = null;          // 自己维护的选区
-  var suppressClickUntil = 0;    // 补发查词后短暂屏蔽原生 click
+  var suppressClickUntil = 0, lastWordTap=null;
 
   /**
    * 精确判断某坐标是否真的落在单词字符上。
@@ -7336,7 +7366,7 @@
     var p = penRange || done;if (!p) return;
     clearTimeout(p.timer);penRange=null;selectionGesture=null;pendingGesturePointer=null;
     if(p.handled)userSelectionUntil=Infinity;
-    suppressClickUntil=Date.now()+550;
+    // Cancelling a pointer is not a drag. A light contact opens the dictionary.
     if(p.type==='touch'&&p.touches)for(var i=0;i<p.touches.length;i++){var t=p.touches[i];if(t.identifier===p.touchId)touchCoords={id:t.identifier,x:t.clientX,y:t.clientY};}
   }
   function rangeFromPoint(x,y,learn){
@@ -7468,13 +7498,11 @@
     var x=t.clientX,y=t.clientY,dx=x-p.sx,dy=y-p.sy,origin=e.target.closest&&e.target.closest('.learnable');
     if(ending&&!x&&!y&&touchCoords&&touchCoords.id===p.touchId){x=touchCoords.x;y=touchCoords.y;dx=x-p.sx;dy=y-p.sy;}
     if(!penRange)return false;
-    if(ending&&!p.handled&&!p.moved&&!p.cancelNative&&Math.hypot(dx,dy)<=8&&p.word)p.tap=tempRange(p.word);else if(!ending&&p.handled){p.tap=null;}
+    if(!ending&&p.cancelNative)return false;
     touchCoords={id:p.touchId,x:x,y:y};
     if(!ending&&p.fromInk&&!p.handled)return false;
     if(!p.handled&&(Math.abs(dy)>Math.max(6,Math.abs(dx)*0.67)&&Math.abs(dy)>9))return false;
-    if(!p.handled&&Math.abs(dx)<7&&Math.abs(dy)<7){if(ending)p.tap=tempRange(p.word);return false;}
-    if(!ending&&Math.abs(dx)>=7&&Math.abs(dy)<Math.max(6,Math.abs(dx)*0.67)){p.word=null;p.moved=true;}
-    if(!p.handled&&ending)return false;
+    if(!p.handled&&Math.hypot(dx,dy)<8)return false;
     if(!p.handled){p.handled=true;p.word=null;try{if(getSelection().rangeCount)getSelection().removeAllRanges();}catch(ignore){}}
     p.moved=true;
     var at=learnPoint(p.learn,x,y),range=penRangeFor(p.learn,at.word||p.word,at.word?1:0,at.cp);if(range)applyPenRange(range,p.learn);
@@ -7504,16 +7532,13 @@
   },true);
   document.addEventListener('touchend',function(e){
     if(!penRange||penRange.type!=='touch')return;
-    var p=penRange;touchSample(e,true);
-    if(p===penRange){
-      // The visible reach may have been rolled back on a native pan. A cancelled
-    // pointer is not evidence that no pan occurred, so only the release stream
-    // itself can commit the final reach.
-    if(!p.handled||p.moved)return; // Native pan already rolled back its mark; a real drag survives the browser's pointercancel.
-    if(p.tap){applyPenRange(p.tap!==true?p.tap:p.range,p.learn);clearPenRange(p);return;}
-    pendingRange=p.range.cloneRange();paintHighlight(pendingRange,p.learn);
-      clearPenRange(p);
-    }touchCoords=null;
+    var p=penRange,word=p.word,touch=e.changedTouches&&e.changedTouches[0],paired=touch&&touch.clientX>=0&&touch.clientY>=0;
+    if(paired&&touchCoords&&touch.identifier===p.touchId){touchCoords.x=touch.clientX;touchCoords.y=touch.clientY;}
+    var dx=paired?touch.clientX-p.sx:touchCoords.x-p.sx,dy=paired?touch.clientY-p.sy:touchCoords.y-p.sy;
+    var light=!p.handled&&!p.cancelNative&&touchCoords&&touchCoords.id===p.touchId&&Math.hypot(dx,dy)<8;
+    if(light&&word){lastWordTap={w:word,at:Date.now()};clearPenRange(p);touchCoords=null;return;}
+    if(p.handled&&!p.cancelNative){pendingRange=p.range.cloneRange();paintHighlight(pendingRange,p.learn);}
+    clearPenRange(p);touchCoords=null;
   },true);
   document.addEventListener('touchcancel',function(e){if(penRange&&penRange.type==='touch')clearPenRange(penRange);touchCoords=null;},{capture:true,passive:true});
   function learnPoint(learn, x, y) {
@@ -7707,7 +7732,7 @@
     // events; the primary pointer and its movement are still the selection.
     if(!(g.moved&&range&&/\S/.test(range.toString())))return;
     mouseGesture=null;applyAutoRange(range,g.learn);draggingSel=false;dragStart=null;dragAnchorWord=null;dragTried=false;autoRange=null;
-    if(g.moved){suppressClickUntil=Date.now()+350;if(e.cancelable)e.preventDefault();}
+    if(g.moved){if(e.cancelable)e.preventDefault();}
     // Keep the chosen range in pendingRange. Only release the browser's
     // incidental character selection, never the toolbar's custom highlight.
     try{var s=window.getSelection();if(s&&!s.isCollapsed)s.removeAllRanges();}catch(ignore){}
@@ -7757,7 +7782,7 @@
     if(mouseGesture)return;
     if(selectionGesture)return;
     var wasDragging = draggingSel;
-    var hadRange = !!autoRange;
+    var hadRange = !!autoRange && !!autoRange.toString().trim();
 
     // 蒙版模式：先把划选范围内的句子显示出来，再清理选区
     if (isMasked() && hadRange && autoRange) {
@@ -7792,9 +7817,7 @@
 
     // 现在的 click 由浏览器正常派发（selectstart 不阻断事件流）。
     // 只有「真的拖动出了选区」时才需要屏蔽随后的 click，避免拖选后误弹查词。
-    if (wasDragging && hadRange) {
-      suppressClickUntil = Date.now() + 350;
-    }
+
   });
   window.addEventListener('blur', function () {
     draggingSel = false;
@@ -7816,92 +7839,56 @@
     hideSelBar();
   });
 
-  /* ---------------- 划句工具条事件 ---------------- */
-  if (el.selbar) {
-    var selTouch = null;
-    el.selbar.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch' || e.pointerType === 'pen') selTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, btn: e.target.closest('button'),type:e.pointerType };
-    }, true);
-    el.selbar.addEventListener('pointerup', function (e) {
-      if (!selTouch || selTouch.id !== e.pointerId || selTouch.type!==e.pointerType) return;
-      var press = selTouch;
-      selTouch = null;
-      var btn = e.target.closest ? e.target.closest('button') : null;
-      if (!btn || btn !== press.btn || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 13) return;
-      if(e.pointerType==='pen'&&!btn.contains(e.target))return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      btn.click();
-    }, true);
-    el.selbar.addEventListener('pointercancel', function () { selTouch = null; }, true);
-    el.selbar.addEventListener('pointerleave',function(e){if(e.pointerType==='pen'&&selTouch&&selTouch.id===e.pointerId)selTouch=null;});
-    el.selbar.addEventListener('mousedown', function (e) {
-      e.preventDefault();   // 防止选区被清掉
-      e.stopPropagation();
-    });
-    el.selbar.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      var t = e.target.closest ? e.target.closest('[data-sel]') : null;
-      if (!t || !selCtx) return;
-      var act = t.getAttribute('data-sel');
-      var payload = { text: selCtx.text, src: selCtx.src, rect: selCtx.rect };
-      if (act === 'analyze') {
-        hideSelBar();
-        try { window.getSelection().removeAllRanges(); } catch (err) { }
-        openSentenceAnalysis(payload.text, payload.src);
-      } else if (act === 'copy') {
-        copyText(payload.text);
-        hideSelBar();
-      } else if (act === 'close') {
-        try { window.getSelection().removeAllRanges(); } catch (err) { }
-        hideSelBar();
-      } else if (act === 'word') {
-        // 取选中文本里的第一个英文词，打开查词卡片
-        var m = payload.text.match(/[A-Za-z][A-Za-z'\-]{1,}/);
-        hideSelBar();
-        try { window.getSelection().removeAllRanges(); } catch (err) { }
-        if (!m) { toast('这段里没有英文单词'); return; }
-        var w = m[0];
-        // 找到页面上对应的可点单词元素作为定位锚点（规范化 + 就近）
-        var anchor = findWordAnchor(w, payload.rect);
-        if (anchor) {
-          showWordCard(anchor.getAttribute('data-word'), anchor, payload.src);
-        } else {
-          // 找不到锚点时用工具条位置兜底
-          toast('请在原文里直接点那个单词查看释义');
-        }
-      } else if (act === 'markNo' || act === 'markImp') {
-        // 一键标记，不弹框
-        var kind = (act === 'markNo') ? 'no' : 'imp';
-        toggleMark(payload.text, kind);
-        hideSelBar();
-        try { window.getSelection().removeAllRanges(); } catch (err) { }
-      } else if (act === 'aiword') {
-        // 用户主动选择用 AI 解释这个单词
-        var ma = payload.text.match(/^[A-Za-z][A-Za-z'\u2019\-]*$/) || payload.text.match(/[A-Za-z][A-Za-z'\u2019\-]*/);
-        hideSelBar();
-        try { window.getSelection().removeAllRanges(); } catch (err) { }
-        if (!ma) { toast('没有识别到英文单词'); return; }
-
-        var AIa = window.CETAI;
-        if (!AIa || !AIa.isReady()) {
-          toast('AI 还没配置，去「设置」填 Key 就能用');
-          setTimeout(function () { location.href = 'settings.html'; }, 1400);
-          return;
-        }
-
-        var wa = ma[0];
-        // 找锚点：规范化比较（直引号/弯引号、大小写），并优先选离工具条最近的
-        var anchorA = findWordAnchor(wa, payload.rect);
-        if (!anchorA) { toast('请在原文里选中那个单词'); return; }
-
-        // 先打开释义卡（本地部分照常），再强制请求 AI
-        showWordCard(anchorA.getAttribute('data-word'), anchorA, payload.src);
-        forceWordAI(anchorA.getAttribute('data-word'), anchorA);
-      }
-    });
+  var dragCardRecord=null,cardResizeFrame=0;
+  function dragCard(e,card,handle){
+    if(dragCardRecord||card.hidden||e.button!==0&&e.pointerType!=='touch')return;
+    if(card.contains(e.target)&&e.target.closest('button,a,input,textarea,select,[contenteditable="true"]'))return;
+    var r=card.getBoundingClientRect();if(!r.width||!r.height)return;
+    dragCardRecord={card:card,id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,left:r.left,top:r.top};card.classList.add('card-moving');if(e.cancelable)e.preventDefault();
   }
+  document.addEventListener('pointermove',function(e){var g=dragCardRecord;if(!g||g.id!==e.pointerId||g.type!==e.pointerType)return;e.stopPropagation();if(e.cancelable)e.preventDefault();fitFloatingCard(g.card,g.left+e.clientX-g.x,g.top+e.clientY-g.y);},{capture:true,passive:false});
+  function finishCardDrag(e){var g=dragCardRecord;if(!g||g.id!==e.pointerId||g.type!==e.pointerType)return;dragCardRecord=null;g.card.classList.remove('card-moving');saveCardPositions();e.stopPropagation();}
+  document.addEventListener('pointerup',finishCardDrag,true);document.addEventListener('pointercancel',finishCardDrag,true);
+  window.addEventListener('resize',function(){cancelAnimationFrame(cardResizeFrame);cardResizeFrame=requestAnimationFrame(function(){getFloatingCards().forEach(function(c){if(c.hidden)return;var p=c._cetPosition||c.getBoundingClientRect();fitFloatingCard(c,p.x,p.y);});});});
+  window.visualViewport&&window.visualViewport.addEventListener('resize',function(){getFloatingCards().forEach(function(c){if(c.hidden)return;var p=c._cetPosition||c.getBoundingClientRect();fitFloatingCard(c,p.x,p.y);});});
+  var style=document.createElement('style');style.id='cet-floating-card-style';style.textContent='.word-card,.sent-card,.ink-card,.cet-card{animation:none!important;max-height:calc(100vh - 8px)!important;touch-action:pan-y!important;pointer-events:auto!important}[data-card-move],.wc-head,.sc-head,.card-drag{display:flex!important;cursor:grab!important;touch-action:none!important;user-select:none!important;-webkit-user-select:none!important}.card-grip{display:inline-block;flex:0 0 auto;padding:4px 0;color:var(--muted,#735e46);font-size:15px;cursor:grab;touch-action:none}.wc-head,.sc-head{flex-grow:0!important;flex-shrink:0!important}.word-card .wc-head,.sent-card .sc-head{position:sticky!important;top:0!important;background:var(--wb-paper,#fbf8f1)!important;z-index:6!important}.sent-card .sc-head{padding:14px 18px!important;border-bottom:1px solid var(--line-2,#d8ccba)!important}.word-card .wc-head{padding:2px 0 8px!important;min-height:40px;align-items:center!important}.word-card .wc-head .wc-close{margin-left:auto}.card-moving{box-shadow:0 6px 24px rgba(0,0,0,.15)!important;opacity:.98!important}.card-drag button,.card-drag a{touch-action:manipulation!important}';document.head.appendChild(style);
+  /* ---------------- 划句工具条事件 ---------------- */
+  var selTouch=null,lastSelRelease=null;
+  if (el.selbar) el.selbar.addEventListener('pointerdown',function(e){if(e.pointerType!=='touch'&&e.pointerType!=='pen')return;var btn=e.target.closest('button');if(!btn)return;selTouch={id:e.pointerId,type:e.pointerType,x:e.clientX,y:e.clientY,btn:btn,at:Date.now()};},true);
+  function releaseSelButton(e){
+    var press=selTouch,target=e.target.closest&&e.target.closest('button');
+    if(!press||!target||press.btn!==target||press.type!==e.pointerType||press.id!==e.pointerId||Date.now()-press.at>1800||Math.hypot(e.clientX-press.x,e.clientY-press.y)>16)return;
+    selTouch=null;e.preventDefault();e.stopImmediatePropagation();lastSelRelease={btn:target,at:Date.now()};target.click();
+  }
+  document.addEventListener('pointerup',releaseSelButton,true);
+  document.addEventListener('pointercancel',function(e){if(selTouch&&selTouch.id===e.pointerId)selTouch=null;},true);
+  if(navigator.maxTouchPoints>0||'ontouchstart' in window)document.addEventListener('touchstart',function(e){if(e.touches.length!==1)return;var p=e.touches[0],btn=document.elementFromPoint(p.clientX,p.clientY);btn=btn&&btn.closest&&btn.closest('#selBar button,[data-card-move]');if(!btn)return;
+    if(btn.closest('#selBar'))selTouch={id:p.identifier,type:'touch',x:p.clientX,y:p.clientY,btn:btn,at:Date.now()};
+    else {var c=btn.closest('.word-card,.sent-card,.ink-card,.cet-card');if(c)dragCard(e,c,btn);}
+  },{capture:true,passive:false});
+  document.addEventListener('touchend',function(e){var p=selTouch,t=e.changedTouches&&e.changedTouches[0];if(!p||!t||p.id!==t.identifier)return;selTouch=null;if(Date.now()-p.at>1800||Math.hypot(t.clientX-p.x,t.clientY-p.y)>16)return;var u=document.elementFromPoint(t.clientX,t.clientY);u=u&&u.closest&&u.closest('button');if(u!==p.btn)return;
+    e.preventDefault();e.stopImmediatePropagation();lastSelRelease={btn:u,at:Date.now()};u.click();
+  },true);
+  document.addEventListener('touchcancel',function(e){if(selTouch&&e.changedTouches&&Array.from(e.changedTouches).some(function(t){return t.identifier===selTouch.id;}))selTouch=null;},true);
+  document.addEventListener('pointerdown',function(e){if(!e.target.closest||!e.target.closest('[data-card-move]'))return;var h=e.target.closest('[data-card-move]'),c=h.closest('.word-card,.sent-card,.ink-card,.cet-card');if(!c||e.target.closest('button,a,input,textarea,select,[contenteditable="true"]'))return;dragCard(e,c,h);},true);
+  el.wcard.addEventListener('mousedown',function(e){if(e.target.closest&&e.target.closest('.wc-head,button,a,input,textarea,select'))e.stopPropagation();},true);
+  document.addEventListener('click',function(e){
+    var t=e.target.closest&&e.target.closest('#selBar [data-sel]');if(!t)return;e.preventDefault();e.stopImmediatePropagation();
+    if(lastSelRelease&&lastSelRelease.btn===t&&Date.now()-lastSelRelease.at<650){lastSelRelease=null;if(e.isTrusted||e.detail>0)return;}
+    var act=t.getAttribute('data-sel'),payload=selCtx&&{text:selCtx.text,src:selCtx.src,rect:selCtx.rect};
+    if(!payload||currentModeBlocksDict()||isMasked()){if(act==='close')hideSelBar();return;}
+    try{var s=getSelection();if(s&&!s.isCollapsed)s.removeAllRanges();}catch(ignore){}
+    if(act==='analyze'){hideSelBar();openSentenceAnalysis(payload.text,payload.src);}
+    else if(act==='copy'){copyText(payload.text);hideSelBar();}
+    else if(act==='close')hideSelBar();
+    else if(act==='markNo'||act==='markImp'){toggleMark(payload.text,act==='markNo'?'no':'imp');hideSelBar();}
+    else if(act==='word'||act==='aiword'){
+      var m=payload.text.match(/[A-Za-z][A-Za-z\u2019'\-]*/);if(!m){hideSelBar();toast('请选择英文单词');return;}
+      var ai=act==='aiword';if(ai&&(!window.CETAI||!CETAI.isReady())){hideSelBar();toast('请先在设置中配置 AI');return;}
+      hideSelBar();var anchor=findWordAnchor(m[0],payload.rect);if(!anchor){toast('请再点一下原文中的单词');return;}
+      showWordCard(anchor.getAttribute('data-word'),anchor,payload.src);if(ai)forceWordAI(anchor.getAttribute('data-word'),anchor);
+    }
+  },true);
 
   /** 规范化单词：统一直/弯引号与连字符，去空白，转小写 */
   function normWord(s) {

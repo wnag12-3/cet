@@ -1306,7 +1306,7 @@
     state.drawing=true;state.gestureId=e.pointerId;state.last=point;state.erasing=eraser;
     state.lastPointer={id:e.pointerId,type:e.pointerType};
     if(eraser){
-      state.strokes.push({tool:'eraser',w:widthOf('eraser',state.size),pts:[[point[0],point[1],e.timeStamp||0]]});
+      state.strokes.push({tool:'eraser',w:widthOf('eraser',1),pts:[[point[0],point[1],e.timeStamp||0]]});
       window.CETInkPort.brushes.start(e,point);
     }else{
       state.eraseBackup=null;
@@ -1322,8 +1322,9 @@
     if(state.erasing){
       prev=active.pts[active.pts.length-1];
       if(e.pointerType==='pen')state.gestureId=e.pointerId;
-      // Keep one logical contact on coarsely coalesced pen moves.
-      p=[prev[0]+(p[0]-prev[0])*.5,prev[1]+(p[1]-prev[1])*.5];active.pts.push([p[0],p[1],e.timeStamp||0]);
+      // Only the actual contact advances the eraser. A stationary press has
+      // one circular footprint; never extrapolate or halve an end point.
+      active.pts.push([p[0],p[1],e.timeStamp||0]);
       window.CETInkPort.brushes.extend(e,active);state.last=p;return;
     }
     if(e.pointerType==='mouse'&&e.buttons===0)return;
