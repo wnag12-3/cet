@@ -1154,15 +1154,33 @@
   }
 
   function hideSelBar() {
+    if (penRange || mouseGesture)return;
+    if(isUserEditing())return;
+    if(penRange&&penRange.type==='touch')penRange=null;
     selectionGesture=null;
-    if (penRange || mouseGesture) return;
+    if(selTimer){clearTimeout(selTimer);selTimer=null;}
     if (el.selbar) {
       el.selbar.hidden = true;
-      el.selbar.innerHTML = '';
-      el.selbar.removeAttribute('data-sig');
+      el.selbar.innerHTML='';el.selbar.style.cssText='';el.selbar.removeAttribute('data-measured');el.selbar.removeAttribute('data-sig');
     }
+    if(el.scard)el.scard.hidden=true;
     selCtx = null;
     if (!penRange) clearHighlight();
+    var selection=window.getSelection&&window.getSelection();if(selection&&!isUserEditing())try{selection.removeAllRanges();}catch(ignore){}
+  }
+  function isUserEditing(){var a=document.activeElement;return !!a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable);}
+  function closeManifestForNewContact(e){
+    if(!pendingRange||!el.selbar||el.selbar.hidden||isUserEditing())return;
+    if(e.target.closest&&e.target.closest('#selBar,#sentCard,#wordCard'))return;
+    if(window.getSelection&&!window.getSelection().isCollapsed)return; // Let a deliberate native handle drag own its range.
+    if(window.CETInk&&CETInk.isOn())return;
+    var at=e.target.closest&&e.target.closest('.learnable');var word=at&&at.querySelector('.w[data-word]');
+    // A new contact takes a snapshot before the browser may cancel its pointer.
+    // Provisional touch state is not a reason to keep an earlier selection alive.
+    var same=pendingRange.toString()===(word&&word.textContent);
+    if(same&&!penRange)return;
+    if(e.pointerType==='touch'&&penRange&&penRange.type==='touch'&&!penRange.handled)penRange=null;
+    hideSelBar();
   }
 
   function showSelBar(text, rect, src) {
@@ -6966,31 +6984,42 @@
   document.addEventListener('click', function (e) {
     if (!el.wcard || el.wcard.hidden) return;
     if (e.target.closest && e.target.closest('#wordCard')) return;
-    if (e.target.closest && e.target.closest('.w[data-word]')) return;
+    if (e.target.closest && e.target.closest('.w[data-word], #selBar, #inkLayer')) return;
     closeWordCard();
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && el.wcard && !el.wcard.hidden) { closeWordCard(); }
   });
-  window.addEventListener('scroll', function () {
-    if(penRange||mouseGesture)return;
-    if (el.wcard && !el.wcard.hidden) closeWordCard();
-    if (!pendingRange||!el.selbar||!selCtx||el.selbar.hidden)return;
-    placeSelectedToolbar();
-  }, { passive: true });
+  document.addEventListener('scroll',function(e){
+    if(e.target.contains&&e.target.contains(pendingRange&&pendingRange.commonAncestorContainer))manifestScroll();
+  },true);
+  function visibleGlyphRects(range){
+    var viewport=[],boxes=[];try{boxes=Array.prototype.slice.call(range.getClientRects());}catch(ignore){}
+    for(var i=0;i<boxes.length;i++){var r=boxes[i];if(r.width<.5||r.height<1)continue;var l=r.left,rt=r.top,rr=r.right,rtop=r.bottom;
+      var limits=[document.getElementById('examView'),pendingRange.commonAncestorContainer.parentElement];for(var a=0;a<limits.length;a++){var c=limits[a];if(!c||!c.contains)continue;var ccs=getComputedStyle(c);if(ccs.overflowY==='auto'||ccs.overflowY==='scroll'||ccs.overflowY==='hidden'||ccs.overflowY==='clip'){var b=c.getBoundingClientRect();l=Math.max(l,b.left);rt=Math.max(rt,b.top);rr=Math.min(rr,b.right);rtop=Math.min(rtop,b.bottom);}}
+      l=Math.max(l,0);rt=Math.max(rt,0);rr=Math.min(rr,innerWidth);rtop=Math.min(rtop,innerHeight);if(rr-l>.5&&rtop-rt>.5)viewport.push({left:l,top:rt,right:rr,bottom:rtop,width:rr-l,height:rtop-rt});
+    }return viewport;
+  }
+  function paintVisibleHighlight(learn){
+    var rect=pendingRange&&pendingRange.getBoundingClientRect();if(!rect||!rect.width||!rect.height)return false;
+    var layer=ensureHLLayer(),parts=visibleGlyphRects(pendingRange);
+    while(layer.children.length>parts.length)layer.lastElementChild.remove();
+    hlPool=Array.prototype.slice.call(layer.children);
+    for(var i=0;i<parts.length;i++){var r=parts[i],d=hlPool[i];if(!d){d=document.createElement('div');d.setAttribute('aria-hidden','true');d.className='cet-selection-mark';layer.appendChild(d);hlPool[i]=d;}d.style.cssText='left:'+r.left+'px;top:'+r.top+'px;width:'+r.width+'px;height:'+r.height+'px';}
+  }
   function placeSelectedToolbar(){
-    if(!pendingRange||!el.selbar||el.selbar.hidden||!selCtx||penRange||mouseGesture)return;
+    if(!pendingRange||!el.selbar||el.selbar.hidden||!selCtx)return;
     var rect=null;try{rect=pendingRange.getBoundingClientRect();}catch(ignore){}
+    if(rect&&rect.width&&rect.height)paintVisibleHighlight(selCtx.learn||document.getElementById('examView'));
     if(!rect||!rect.width||!rect.height)return;
-    // Hide only if the whole selection left the visible reading pane.
-    var vw=window.innerWidth,vh=window.innerHeight,visible=false;
-    var boxes=null;try{boxes=pendingRange.getClientRects();}catch(ignore){}
-    for(var i=0;i<(boxes||[]).length;i++){var b=boxes[i];if(b.width>0&&b.height>0&&b.right>0&&b.left<vw&&b.bottom>0&&b.top<vh){visible=true;break;}}
-    if(!visible){el.selbar.hidden=true;return;}
+    var vw=innerWidth,vh=innerHeight,boxes=visibleGlyphRects(pendingRange);if(!boxes.length){el.selbar.hidden=true;return;}
+    var first=boxes[0],topMost=boxes.reduce((a,b)=>a.top<=b.top?a:b);
     pendingRect={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,width:rect.width,height:rect.height};
     if(el.scard&&!el.scard.hidden&&!el.scard.contains(document.activeElement))closeSentCard();
     showSelBar(selCtx.text,rect,selCtx.src);
-    var br=el.selbar.getBoundingClientRect();selbarW=br.width;selbarH=br.height;
+    // Guarantee that a multi-line selection has its controls in the same viewport.
+    var barRect=el.selbar.getBoundingClientRect(),maxBottom=Math.min(vh-8,boxes.reduce((y,r)=>Math.max(y,r.bottom),0));var minTop=boxes.reduce((y,r)=>Math.min(y,r.top),Infinity);
+    if(barRect.bottom>maxBottom||barRect.top<Math.max(8,minTop)){var y=Math.min(Math.max(8,minTop-barRect.height-8),vh-barRect.height-8);if(y+barRect.height>maxBottom)y=Math.max(8,maxBottom-barRect.height);if(y+barRect.height>vh-8)y=vh-barRect.height-8;el.selbar.style.top=y+'px';el.selbar.style.left=Math.max(8,Math.min(vw-barRect.width-8,barRect.left))+'px';el.selbar.style.transform='none';}
   }
   window.addEventListener('resize', function () {
     if (el.wcard && !el.wcard.hidden) closeWordCard();
@@ -7077,24 +7106,35 @@
   var hlPool = [];
 
   function ensureHLLayer() {
-    if (hlLayer && hlLayer.parentNode) return hlLayer;
-    hlLayer = document.createElement('div');
-    hlLayer.className = 'sel-hl-layer';
-    document.body.appendChild(hlLayer);
-    return hlLayer;
-  }
-
-  function clearHighlight() {
-    for (var i = 0; i < hlPool.length; i++) {
-      if (hlPool[i]) hlPool[i].style.display = 'none';
+    if (!document.getElementById('cetSelectionMarks')) {
+      var layer=document.createElement('div');layer.id='cetSelectionMarks';layer.setAttribute('aria-hidden','true');document.body.appendChild(layer);
+      var sheet=document.createElement('style');sheet.id='cetSelectionMarksStyle';sheet.textContent='#cetSelectionMarks{position:fixed!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;z-index:1501!important}#cetSelectionMarks .cet-selection-mark{position:absolute!important;display:block!important;background:rgba(46,75,115,.18)!important;border-radius:3px!important;pointer-events:none!important;box-sizing:border-box!important}';document.head.appendChild(sheet);
     }
+    hlLayer=document.getElementById('cetSelectionMarks');hlPool=Array.prototype.slice.call(hlLayer.children);return hlLayer;
+  }
+  function clearHighlight() {
+    if(hlLayer)Array.prototype.slice.call(hlLayer.children).forEach(function(m){m.remove();});hlPool=[];
     pendingRange = null;
     pendingRect = null;
+  }
+  function manifestScroll(){
+    // A cancelled touch pointer can leave its provisional record behind. The
+    // touch stream has either committed or rolled it back before a native scroll.
+    if(penRange&&penRange.type==='touch'&&(penRange.handled||penRange.cancelNative)){penRange=null;selectionGesture=null;}
+    // No active drag: an explicit pan owns the viewport. Close the committed
+    // selection as one action; never turn scrolling into a different word range.
+    if(penRange||mouseGesture)return;
+    if(!isUserEditing())hideSelBar();
   }
 
   /** 根据 Range 的矩形集合绘制多个高亮块（自动处理换行） */
   function paintHighlight(range, learn) {
-    var layer = ensureHLLayer();
+    // Use a viewport-local overlay. The reading pane is its own scroll container:
+    // document-space highlights or scroll offsets from other panes would leave
+    // the color behind while the real glyphs and Range move.
+    var layer = ensureHLLayer(), view='fixed';
+    if(getComputedStyle(layer).position!==view){layer.style.position=view;layer.style.left='0px';layer.style.top='0px';layer.style.width='100vw';layer.style.height='100vh';layer.style.overflow='hidden';}
+    paintVisibleHighlight(learn);return;
     if (!range) return;
     var rects;
     try { rects = range.getClientRects(); } catch (e) { return; }
@@ -7131,8 +7171,7 @@
         layer.appendChild(d);
         hlPool[j] = d;
       }
-      d.style.transform = 'translate3d(' + Math.round(L.left) + 'px,'
-        + Math.round(L.top + window.scrollY) + 'px,0)';
+      d.style.transform = 'translate3d(' + L.left + 'px,' + L.top + 'px,0)';
       d.style.width = Math.round(w) + 'px';
       d.style.height = Math.round(L.height) + 'px';
       d.style.display = '';
@@ -7290,20 +7329,24 @@
 
   // ================= 手写笔句选 =================
   // 浏览器会把长按笔尖当成单词选择/编辑手势。这里只用文本与 Range，不改文章 DOM。
-  var penRange = null, selectionGesture = null, mouseGesture = null;
+  var lastTextSelectionStamp=0;
+  var penRange = null, selectionGesture = null, mouseGesture = null, pendingGesturePointer=null;
   var userSelectionUntil = 0;
   function clearPenRange(done) {
     var p = penRange || done;if (!p) return;
-    clearTimeout(p.timer);penRange=null;selectionGesture=null;
+    clearTimeout(p.timer);penRange=null;selectionGesture=null;pendingGesturePointer=null;
     if(p.handled)userSelectionUntil=Infinity;
     suppressClickUntil=Date.now()+550;
     if(p.type==='touch'&&p.touches)for(var i=0;i<p.touches.length;i++){var t=p.touches[i];if(t.identifier===p.touchId)touchCoords={id:t.identifier,x:t.clientX,y:t.clientY};}
   }
   function rangeFromPoint(x,y,learn){
-    var r=null,cp=null;
-    if(document.caretPositionFromPoint){cp=document.caretPositionFromPoint(x,y);if(cp&&learn.contains(cp.offsetNode)){r=document.createRange();r.setStart(cp.offsetNode,cp.offset);}}
-    if(!r&&document.caretRangeFromPoint)r=document.caretRangeFromPoint(x,y);
-    return r&&learn.contains(r.startContainer)?r:null;
+    var r=null;
+    // caretRangeFromPoint returns a DOM Range; caretPositionFromPoint returns
+    // offsetNode/offset (a CaretPosition), not a Range with startContainer.
+    if(document.caretRangeFromPoint){r=document.caretRangeFromPoint(x,y);if(!r||!learn.contains(r.startContainer))r=null;}
+    if(!r&&document.caretPositionFromPoint){var cp=document.caretPositionFromPoint(x,y);if(cp&&learn.contains(cp.offsetNode)){r=document.createRange();r.setStart(cp.offsetNode,cp.offset);}}
+    if(!r||!learn.contains(r.startContainer))return null;
+    return r;
   }
   function penWord(learn,x,y){
     // Test actual line rects, not the wrapper's bounding box. The horizontal band
@@ -7330,7 +7373,7 @@
     var range = penRange.range.cloneRange();
     try {
       if (i < penRange.startIndex) range.setStart(words[i].firstChild || words[i], 0);
-      else range.setEndAfter(words[i].lastChild || words[i]);
+      else {range.setStart(words[penRange.startIndex].firstChild||words[penRange.startIndex],0);range.setEndAfter(words[i].lastChild || words[i]);}
     } catch (err) { return null; }
     return range;
   }
@@ -7361,6 +7404,7 @@
     return (e.pointerType==='pen'||e.pointerType==='touch'||e.pointerType==='mouse')&&e.isPrimary&&e.button===0&&!currentModeBlocksDict()&&!(window.CETInk&&window.CETInk.isOn&&window.CETInk.isOn());
   }
   document.addEventListener('pointerdown', function(e){
+    closeManifestForNewContact(e);
     if(!selectionAllowed(e))return;
     var target=e.target.closest?e.target.closest('#selBar, #sentCard, #wordCard, #inkBar, #inkLayer, button, a, input, textarea'):null;
     if(target)return;
@@ -7369,11 +7413,13 @@
     var word=penWord(learn,e.clientX,e.clientY);if(!word)return;
     if(penRange)clearPenRange();
     if(mouseGesture)mouseGesture=null;
-    if(e.pointerType==='pen')e.preventDefault();
     var words=Array.prototype.slice.call(learn.querySelectorAll('.w[data-word]'));
     var temp=document.createRange();try{temp.setStart(word.firstChild||word,0);temp.setEndAfter(word.lastChild||word);}catch(ignore){return;}
-    penRange={pointer:e.pointerId,type:e.pointerType,touchId:touchCoords&&touchCoords.id,learn:learn,word:word,startIndex:words.indexOf(word),range:temp,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,handled:false,moved:false,timer:null};
-    try{window.getSelection().removeAllRanges();}catch(ignore){}
+    penRange={pointer:e.pointerId,type:e.pointerType,touchId:touchCoords&&touchCoords.id,learn:learn,word:word,startIndex:words.indexOf(word),range:temp,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,handled:false,moved:false,timer:null,scrollTop:0};
+    // A finger must be allowed to use native scrolling. A pen cannot scroll,
+    // so it remains captured and is remapped to the same word during a pan.
+    if(e.pointerType==='pen'){e.preventDefault();try{window.getSelection().removeAllRanges();}catch(ignore){}}
+    if(e.pointerType==='touch'){pendingGesturePointer=e.pointerId;setTimeout(function(){if(pendingGesturePointer===e.pointerId){pendingGesturePointer=null;if(penRange&&penRange.type==='touch')penRange.pointer=null;}},0);}
   },{capture:true,passive:false});
   document.addEventListener('pointermove',function(e){
     if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
@@ -7387,50 +7433,89 @@
     var at=override||learnPoint(p.learn,e.clientX,e.clientY),cur=at.word;if(!cur)return;
     var range=penRangeFor(p.learn,cur,1,at.cp);if(range)applyPenRange(range,p.learn);
   }
+  document.addEventListener('lostpointercapture',function(e){if(penRange&&penRange.type==='touch'&&e.pointerId===pendingGesturePointer)penRange.pointer=null;},true);
   document.addEventListener('pointerup',function(e){
+    if(e.pointerType==='touch'&&e.pointerId===pendingGesturePointer)pendingGesturePointer=null;
     if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
-    var p=penRange;if(p.type==='pen')dragPenRange(p,e);
+    var p=penRange;if(p.type==='touch')return;
+    if(p.type==='pen')dragPenRange(p,e);
+    if(p.type==='touch')return; // The native touch lifecycle includes devices whose pointer is cancelled on contact.
     if(p.handled){if(e.cancelable)e.preventDefault();clearPenRange(p);}else if(p.moved)clearPenRange(p);
   },true);
+  window.addEventListener('pointerdown',function(e){
+    if(!pendingRange||!el.selbar||el.selbar.hidden)return;
+    if(e.target.closest&&e.target.closest('#selBar,#sentCard,#wordCard,button,a,input,textarea,.cet-ink-fab,#inkBar,.ink-canvas'))return;
+    if(e.target.closest&&e.target.closest('#inkLayer')){if(window.CETInk&&CETInk.isOn())return;}
+    if(penRange||mouseGesture)return;
+    var w=document.elementFromPoint(e.clientX,e.clientY);
+    if(e.target.closest&&e.target.closest('.learnable')&&w&&w.closest&&w.closest('.learnable'))return; // The same finger can grow its choice.
+    hideSelBar(); // A fresh touch on blank space, margin or a different line always belongs to panning.
+  });
   // Android may send pointercancel with x=y=0 when native panning begins.
   // touchmove still has the contact point. Read coordinates there, and accept
   // touchend as the release for that same contact.
+  function tempRange(word){var r=document.createRange();try{r.setStart(word.firstChild||word,0);r.setEndAfter(word.lastChild||word);return r;}catch(ignore){return null;}}
   var touchCoords = null;
   function touchSample(e,ending){
     if(!penRange||penRange.type!=='touch')return false;
+    var p=penRange;
+    if(e.target!==p.learn&&!p.learn.contains(e.target)&&!p.moved&&!p.handled&&!p.cancelNative&&penRange===p)return false;
     var list=(e.type==='touchstart'||e.type==='touchmove')?e.touches:e.changedTouches;
-    var p=penRange,t=null;for(var i=0;i<(list||[]).length;i++){var q=list[i];if(q&&q.identifier===p.touchId){t=q;break;}}
+    var t=null;for(var i=0;i<(list||[]).length;i++)if(list[i]&&list[i].identifier===p.touchId){t=list[i];break;}
+    // Safari can omit changedTouches from touchend. The last sampled native touch
+    // coordinate is still the actual release point.
     if(!t)return false;
-    var x,y,dx,dy;if(t){x=t.clientX;y=t.clientY;dx=x-p.sx;dy=y-p.sy;}
-    if(ending&&touchCoords&&touchCoords.id===p.touchId&&t&&!t.clientX&&!t.clientY){x=touchCoords.x;y=touchCoords.y;dx=x-p.sx;dy=y-p.sy;}
-    p.x=x;p.y=y;touchCoords={id:p.touchId,x:x,y:y};
-    if(!p.handled&&(Math.abs(dy)>Math.max(5,Math.abs(dx)*0.85)&&Math.abs(dy)>8)){clearPenRange();return false;}
-    if(Math.hypot(dx,dy)>=6){p.moved=true;p.word=null;dragPenRange(p,{clientX:x,clientY:y});}
+    var x=t.clientX,y=t.clientY,dx=x-p.sx,dy=y-p.sy,origin=e.target.closest&&e.target.closest('.learnable');
+    if(ending&&!x&&!y&&touchCoords&&touchCoords.id===p.touchId){x=touchCoords.x;y=touchCoords.y;dx=x-p.sx;dy=y-p.sy;}
+    if(!penRange)return false;
+    if(ending&&!p.handled&&!p.moved&&!p.cancelNative&&Math.hypot(dx,dy)<=8&&p.word)p.tap=tempRange(p.word);else if(!ending&&p.handled){p.tap=null;}
+    touchCoords={id:p.touchId,x:x,y:y};
+    if(!ending&&p.fromInk&&!p.handled)return false;
+    if(!p.handled&&(Math.abs(dy)>Math.max(6,Math.abs(dx)*0.67)&&Math.abs(dy)>9))return false;
+    if(!p.handled&&Math.abs(dx)<7&&Math.abs(dy)<7){if(ending)p.tap=tempRange(p.word);return false;}
+    if(!ending&&Math.abs(dx)>=7&&Math.abs(dy)<Math.max(6,Math.abs(dx)*0.67)){p.word=null;p.moved=true;}
+    if(!p.handled&&ending)return false;
+    if(!p.handled){p.handled=true;p.word=null;try{if(getSelection().rangeCount)getSelection().removeAllRanges();}catch(ignore){}}
+    p.moved=true;
+    var at=learnPoint(p.learn,x,y),range=penRangeFor(p.learn,at.word||p.word,at.word?1:0,at.cp);if(range)applyPenRange(range,p.learn);
     return p.handled;
   }
+  function cancelFingerSelection(p){
+    if(!p.handled)return;
+    // On a browser pan the provisional reach is rolled back, leaving the words
+    // under the moving text unmarked. On overscroll there is no pan, so keep it.
+    if(window.getSelection)window.getSelection().removeAllRanges();
+    if(p.word){penRange=p;var r=document.createRange();try{r.setStart(p.word.firstChild||p.word,0);r.setEndAfter(p.word.lastChild||p.word);}catch(ignore){}applyPenRange(r,p.learn);}
+    else {clearHighlight();if(el.selbar)el.selbar.hidden=true;}
+  }
   document.addEventListener('touchstart',function(e){
-    if(e.touches.length===1)touchCoords={id:e.touches[0].identifier,x:e.touches[0].clientX,y:e.touches[0].clientY,learn:e.target.closest&&e.target.closest('.learnable')};
-    if(e.touches.length===1&&!penRange)selectionGesture={source:'contact'};
+    if(e.touches.length===1&&!e.target.closest('#inkLayer')&&e.target.closest&&!e.target.closest('#selBar,#inkBar,#sentCard,.cet-ink-fab'))touchCoords={id:e.touches[0].identifier,x:e.touches[0].clientX,y:e.touches[0].clientY};
+    if(!penRange&&!mouseGesture)selectionGesture=null;
     touchSample(e,false);
-    // Some Chromium builds fire pointerdown before their window touchstart.
-    // The touch identifier is the primary contact, reconcile once it is known.
-    if(penRange&&penRange.type==='touch'&&penRange.touchId==null&&e.touches.length===1)penRange.touchId=touchCoords.id;
+    if(penRange&&penRange.type==='touch'&&penRange.touchId==null&&e.touches.length===1&&touchCoords)penRange.touchId=touchCoords.id;
   },{capture:true,passive:true});
   document.addEventListener('touchmove',function(e){touchSample(e,false);},{capture:true,passive:true});
   document.addEventListener('pointercancel',function(e){
     if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
-    // The touch stream owns contacts from touchdown to liftoff. Pointercancel
-    // is only notification that the browser claimed native scrolling.
-    if(penRange.type==='touch')return;
+    // This is the browser withdrawing the pointer, not proof that a scroll
+    // happened: some touch devices cancel pointer while the contact simply rests.
+    if(penRange.type==='touch')return; // Not a liftoff. The native touch sequence still has its actual release.
     clearPenRange(penRange);
   },true);
   document.addEventListener('touchend',function(e){
     if(!penRange||penRange.type!=='touch')return;
     var p=penRange;touchSample(e,true);
-    if(p.moved&&p.handled){pendingRange=p.range.cloneRange();paintHighlight(pendingRange,p.learn);}
-    clearPenRange(p);touchCoords=null;
+    if(p===penRange){
+      // The visible reach may have been rolled back on a native pan. A cancelled
+    // pointer is not evidence that no pan occurred, so only the release stream
+    // itself can commit the final reach.
+    if(!p.handled||p.moved)return; // Native pan already rolled back its mark; a real drag survives the browser's pointercancel.
+    if(p.tap){applyPenRange(p.tap!==true?p.tap:p.range,p.learn);clearPenRange(p);return;}
+    pendingRange=p.range.cloneRange();paintHighlight(pendingRange,p.learn);
+      clearPenRange(p);
+    }touchCoords=null;
   },true);
-  document.addEventListener('touchcancel',function(e){touchCoords=null;},{capture:true,passive:true});
+  document.addEventListener('touchcancel',function(e){if(penRange&&penRange.type==='touch')clearPenRange(penRange);touchCoords=null;},{capture:true,passive:true});
   function learnPoint(learn, x, y) {
     return { word: penWord(learn, x, y), cp: rangeFromPoint(x, y, learn) };
   }
@@ -7719,7 +7804,8 @@
   // 关闭选区工具条
   document.addEventListener('pointerdown', function (e) {
     if (!el.selbar || el.selbar.hidden) return;
-    if(e.target.closest&&(e.target.closest('#selBar,#sentCard,#wordCard')))return;
+    if(e.target.closest&&e.target.closest('#selBar,#sentCard,#wordCard'))return;
+    if(e.isTrusted&&e.target.closest&&e.target.closest('.learnable'))return;
     hideSelBar();
   },true);
   document.addEventListener('mousedown', function (e) {

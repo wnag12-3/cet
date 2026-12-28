@@ -10,18 +10,47 @@
   function clone(s){return Object.assign({},s,{pts:s.pts.map(p=>p.slice())});}
   function snapshot(arr){return arr.map(clone);}
   function parts(s){const out=[];let run=[];for(const p of s.pts){if(p[0]===-2&&p[1]===-2){if(run.length)out.push(run);run=[];}else {const last=run[run.length-1];if(!last||last[0]!==p[0]||last[1]!==p[1])run.push(p);}}if(run.length)out.push(run);return out;}
-  function cuts(run,c,r){
-    // Sample by segment, then discard only portions inside the eraser disc.
-    const path=[];for(let i=0;i+1<run.length;i++){const a=run[i],b=run[i+1],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1));for(let j=0;j<n;j++){const p=[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n,0];if(!path.length||Math.abs(path.at(-1)[0]-p[0])>1e-5||Math.abs(path.at(-1)[1]-p[1])>1e-5)path.push(p);}}
-    if(run.length){const a=run.at(-1);path.push(a.slice());}
-    const mask=path.map(p=>!c.pts.slice(1).some(q=>(p[0]-q[0])**2+(p[1]-q[1])**2<r*r));
-    const result=[];let part=[];path.forEach((p,i)=>{if(mask[i])part.push(p);else if(part.length)result.push(part),part=[];});if(part.length)result.push(part);
+  function cuts(run,eraser,r){
+    // Exact capsule clip in logical canvas coordinates. Stroke width is retained
+    // on the saved vector so clear, fractional DPR and re-selected tools agree.
+    const path=[],raw=eraser.pts;if(!raw||!raw.length)return [run];
+    for(let i=0;i<raw.length;i++){const p=raw[i];if(p[0]<0||!Number.isFinite(p[0])||!Number.isFinite(p[1]))continue;if(!path.length||Math.hypot(p[0]-path[path.length-1][0],p[1]-path[path.length-1][1])>1e-8)path.push([p[0],p[1]]);}
+    if(!path.length||r<=0)return [run];
+    // Clip each pen segment against the actual union of discs swept along the
+    // eraser. The two crossing radii bound a hole; kept lengths form pen-up gaps.
+    const result=[];
+    for(let i=0;i+1<run.length;i++){
+      const a=run[i],b=run[i+1],dx=b[0]-a[0],dy=b[1]-a[1],A=dx*dx+dy*dy;let cuts=[];
+      if(A<1e-12)continue;
+      for(let j=0;j<path.length;j++){
+        const wx=a[0]-path[j][0],wy=a[1]-path[j][1],C=wx*wx+wy*wy-r*r,D=wx*dx+wy*dy,disc=D*D-A*C;if(disc>0){const root=Math.sqrt(disc);for(const t of [(-D-root)/A,(-D+root)/A])if(t>0&&t<1)cuts.push(t);}
+
+      }
+      if(!cuts.length)continue;
+      cuts.sort((a,b)=>a-b);let previous=0,part=[];
+      if(cuts[0]>1e-9)cuts.unshift(0);
+      if(cuts[cuts.length-1]<1-1e-9)cuts.push(1);
+      for(let j=1;j<cuts.length;j++){
+        const t=cuts[j];if(t-previous<1e-9)continue;
+        const mx=a[0]+dx*(previous+t)/2,my=a[1]+dy*(previous+t)/2;let erased=false;
+        for(let k=0;k<path.length;k++)if((mx-path[k][0])**2+(my-path[k][1])**2<r*r){erased=true;break;}
+        if(erased){if(part.length){result.push(part);part=[];}}
+        else {if(!part.length)part.push([a[0]+dx*previous,a[1]+dy*previous,a[2]]);part.push([a[0]+dx*t,a[1]+dy*t,a[2]]);}
+        previous=t;
+      }
+      if(part.length)result.push(part);
+    }
+    if(!result.length)return [];
+    if(result.length===1&&result[0].length===run.length&&result[0].every((p,i)=>p[0]===run[i][0]&&p[1]===run[i][1]))return [run];
     return result;
   }
   function cut(old,c){
-    if(!isInk(old))return null;const r=((c.w||24)+(old.w||3.2))/2,all=parts(old),kept=[];for(const run of all){for(const p of cuts(run,c,r)){if(p.length)kept.push(p);}}
-    if(kept.length===0||(kept.length===all.length&&kept.every((seg,i)=>seg.length===all[i].length&&seg.every((p,j)=>(p[2]??0)===(all[i][j][2]||0)))))return null;
-    // A line break is stored as a pen-up gap, retaining the original samples and order.
+    if(!isInk(old)||!Array.isArray(c.pts))return null;
+    const r=((c.w||24)+(old.w||3.2))/2,all=parts(old),kept=[];
+    for(const run of all)for(const p of cuts(run,c,r))if(p.length)kept.push(p);
+    if(!kept.length)return Object.assign({},old,{pts:[]});
+    const unchanged=kept.length===all.length&&kept.every((seg,i)=>seg.length===all[i].length&&seg.every((p,j)=>Math.hypot(p[0]-all[i][j][0],p[1]-all[i][j][1])<1e-7));
+    if(unchanged)return null;
     return Object.assign({},old,{pts:kept.flatMap((run,i)=>i?[gap,...run]:run)});
   }
   function start(e,p){
@@ -31,17 +60,13 @@
   }
   function extend(e,s){
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
-    const p=canvasPos(e),prev=s.pts.at(-1);if(!prev)return;
-    const n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
-    for(let i=1;i<=n;i++)s.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
     for(let i=state.strokes.length-1;i>=0;i--){const old=state.strokes[i];if(old===s||!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes[i]=reduced;}
     redraw();
   }
   function finish(s){
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
-    const live=state.strokes.some(n=>isInk(n)&&!n.points);
     state.strokes=state.strokes.filter(n=>n.tool!=='eraser');
-    if(state.eraseBackup){state.eraseBackup.pending=false;if(!live)state.eraseBackup=null;}
+    if(state.eraseBackup&&snapshot(state.eraseBackup.strokes).some(n=>n.pts&&n.pts.length||n.type==='text'||n.type==='beauty'||n.points))state.eraseBackup.pending=false;else state.eraseBackup=null;
     saveStrokes();redraw();
   }
   function restoreErase(){

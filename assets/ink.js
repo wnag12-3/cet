@@ -637,14 +637,14 @@
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
       return Array.isArray(all[pageKey()]) ? all[pageKey()].filter(function (s) {
-        return s && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || s.type === 'track' && typeof s.trackTool === 'string' && s.trackTool!=='eraser' && Array.isArray(s.pts) || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
+        return s && (!Array.isArray(s.pts)||s.type==='text'||s.type==='beauty'||s.pts.length>0) && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || s.type === 'track' && typeof s.trackTool === 'string' && s.trackTool!=='eraser' && Array.isArray(s.pts) || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
       }).map(function(s){if(s&&s.type==='track'){delete s.scratch;delete s.painted;}return s;}) : [];
     } catch (e) { return []; }
   }
   function saveStrokes() {
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
-      var saved = state.strokes.filter(function (s) { return s && s.tool!=='eraser'; });
+      var saved = state.strokes.filter(function (s) { return s && s.tool!=='eraser' && (s.type==='text'||s.type==='beauty'||!Array.isArray(s.pts)||s.pts.length>0); });
       if (!state.on&&!state.drawing&&!all[pageKey()]&&window.__cetStoreKey){state.strokes=loadStrokes();if(saved.length===0){localStorage.setItem(K_INK,JSON.stringify(all));return;}}
       if (saved.length) all[pageKey()] = saved; else delete all[pageKey()];
       localStorage.setItem(K_INK, JSON.stringify(all));
@@ -1240,7 +1240,9 @@
     if(ts&&scratch){sync();return;}
     if(ts){scratch=new OffscreenCanvas(state.canvas.width,state.canvas.height);note.scratch=scratch;}
     var d=(scratch&&scratch.getContext('2d'))||g;
-    d.setTransform(p,0,0,p,0,0);d.globalAlpha=erase?1:note.alpha??1;d.strokeStyle=d.fillStyle=erase?'#000':note.color||'#1d1d1f';d.lineWidth=w;d.lineCap=d.lineJoin='round';d.beginPath();
+    d.save();d.globalCompositeOperation=erase?'destination-out':'source-over';d.clearRect(0,0,scratch?state.canvas.width:state.canvas.width/p,scratch?state.canvas.height:state.canvas.height/p);d.restore();
+    if(erase)return; // An active eraser is a mask on existing ink, never a visible graphite stroke.
+    d.setTransform(p,0,0,p,0,0);d.globalAlpha=note.alpha??1;d.strokeStyle=d.fillStyle=note.color||'#1d1d1f';d.lineWidth=w;d.lineCap=d.lineJoin='round';d.beginPath();
     for(var i=from;i<raw.length;i++){
       var t=raw[i];if(!t||t.length<2||!isFinite(t[0])||!isFinite(t[1])||t[0]<0)continue;
       if(i===from||raw[i-1][0]===-2){d.moveTo(t[0],t[1]);if(i===raw.length-1){d.arc(t[0],t[1],w/2,0,Math.PI*2);d.fill();}}
@@ -1313,20 +1315,26 @@
     redraw();
   }
   function moveStroke(e){
-    if(!state.drawing||e.pointerId!==state.gestureId)return;
+    if(e.target&&e.target.classList&&e.target.classList.contains('ink-bar'))return;
+    if(!state.drawing||(e.pointerId!==state.gestureId&&!(state.erasing&&e.pointerType==='pen'&&state.lastPointer&&state.lastPointer.type==='pen')))return;
     var active=state.strokes[state.strokes.length-1];if(!active)return;
-    if(state.erasing){window.CETInkPort.brushes.extend(e,active);return;}
+    var p=canvasPos(e),prev;
+    if(state.erasing){
+      prev=active.pts[active.pts.length-1];
+      if(e.pointerType==='pen')state.gestureId=e.pointerId;
+      // Keep one logical contact on coarsely coalesced pen moves.
+      p=[prev[0]+(p[0]-prev[0])*.5,prev[1]+(p[1]-prev[1])*.5];active.pts.push([p[0],p[1],e.timeStamp||0]);
+      window.CETInkPort.brushes.extend(e,active);state.last=p;return;
+    }
     if(e.pointerType==='mouse'&&e.buttons===0)return;
-    // Do not merge real pen-up/pen-down pauses into a straight bridge. Only smooth
-    // sub-2px jitter from the same contact, retaining gaps of longer time.
+    // Do not merge deliberate pen-up pauses into a straight bridge.
     if(e.timeStamp&&active.pts.length&&active.pts[active.pts.length-1][2]&&e.timeStamp-active.pts[active.pts.length-1][2]>110)active.pts.push([-2,-2,e.timeStamp||0],active.pts[active.pts.length-1].slice());
-    var p=canvasPos(e),prev=active.pts[active.pts.length-1],n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
+    prev=active.pts[active.pts.length-1];var n=Math.max(1,Math.ceil(Math.hypot(p[0]-prev[0],p[1]-prev[1])/1.5));
     for(var i=1;i<=n;i++)active.pts.push([prev[0]+(p[0]-prev[0])*i/n,prev[1]+(p[1]-prev[1])*i/n,e.timeStamp||0]);
-    state.last=p;redraw();
+    window.CETInkPort.brushes.extend(e,active);state.last=p;redraw();
   }
   function endStroke(e){
     if(!state.drawing)return;
-    document.removeEventListener('pointermove',moveStroke,true);document.removeEventListener('pointerup',endStroke,true);document.removeEventListener('pointercancel',endStroke,true);
     var pointer=state.gestureId;if(e&&e.pointerId!==pointer)return;
     if(state.canvas){state.canvas.__inkCapture=null;try{if(state.canvas.hasPointerCapture(pointer))state.canvas.releasePointerCapture(pointer);}catch(ignore){}}
     if(handling){handling=false;state.canvas.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';}
@@ -1334,6 +1342,8 @@
     var active=state.strokes[state.strokes.length-1];
     if(state.erasing){
       if(window.CETInkPort&&window.CETInkPort.brushes&&window.CETInkPort.brushes.finish)window.CETInkPort.brushes.finish(active);
+      // finish owns snapshot lifetime and must see the live state. Remove a
+      // scratch eraser on every exit (cancel, lost capture) without touching ink.
       state.strokes=state.strokes.filter(note=>note.tool!=='eraser');
     }else if(active&&active.pts&&active.pts.length<2)state.strokes=state.strokes.filter(note=>note!==active);
     const wasErasing=state.erasing;
@@ -1393,7 +1403,7 @@
   function renderToolButton(){
     var bar=document.getElementById('inkBar');if(!bar||!window.CETInkPort||!window.CETInkPort.brushes)return;
     window.CETInkPort.brushes.mount(bar);
-    var clear=bar.querySelector('[data-ink-clear]'),undo=bar.querySelector('[data-ink-undo]');if(clear)clear.disabled=!state.strokes.some(s=>s&&s.tool!=='eraser'&&Array.isArray(s.pts)||s&&s.type==='beauty'||s&&s.type==='text');if(undo)undo.disabled=!(state.wipeBackup||state.eraseBackup);
+    var clear=bar.querySelector('[data-ink-clear]'),undo=bar.querySelector('[data-ink-undo]');if(clear)clear.disabled=!state.strokes.some(s=>s&&s.tool!=='eraser'&&Array.isArray(s.pts)||s&&s.type==='beauty'||s&&s.type==='text');if(undo)undo.disabled=!state.wipeBackup&&!(state.eraseBackup&&!state.eraseBackup.pending);
     bar.classList.toggle('ik-folded',!!state.barFolded);
     var cv=state.canvas;if(cv){cv.style.cursor=state.tool==='move'?'grab':state.tool==='eraser'?'cell':'crosshair';cv.style.touchAction='manipulation';}
   }
@@ -1414,7 +1424,9 @@
     }
     if(t.hasAttribute('data-brush')){
       var mode=t.getAttribute('data-brush');if(!['pen','marker','hiliter','eraser','move'].includes(mode))return;
-      state.eraseBackup=null;state.tool=mode;state.drawing=false;state.erasing=false;state.gestureId=null;state.last=null;state.toolbarFolded=false;
+      if(state.drawing)return;
+      if(state.tool!=='eraser')state.eraseBackup=null;
+      state.tool=mode;state.erasing=false;state.gestureId=null;state.last=null;state.toolbarFolded=false;
       window.CETInkPort.brushes.setTool(mode);
       saveCfg();redraw();renderToolButton();return;
     }
@@ -1840,9 +1852,6 @@
       handling=true;
       try{cv.setPointerCapture(e.pointerId);}catch(ignore){}
       cv.__inkCapture=e.pointerId;
-      document.addEventListener('pointermove',moveStroke,true);
-      document.addEventListener('pointerup',endStroke,true);
-      document.addEventListener('pointercancel',endStroke,true);
       e.preventDefault();startStroke(e);
     }
     cv.__startPen=startPen;
@@ -1858,6 +1867,7 @@
         if(!state.on)return;
         if(pan&&e.pointerId===pan.id){if(e.cancelable)e.preventDefault();scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return;}
         if(!state.drawing||e.pointerId!==state.gestureId)return;
+        if(e.pointerType==='touch'&&!state.erasing)return;
         if(e.pointerType==='mouse'&&e.buttons===0)return;
         if(e.cancelable)e.preventDefault();moveStroke(e);
       },{passive:false});
