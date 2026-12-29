@@ -1,4 +1,4 @@
-/* Page inks. The core owns active pen strokes; eraser commands operate on saved samples. */
+/* Page inks. The core owns live pen contacts. Saved strokes are cut by the eraser. */
 (function () {
   'use strict';
   const host=window.CETInkPort;if(!host)return;
@@ -42,13 +42,25 @@
     if(!isInk(old)||!Array.isArray(c.pts))return null;
     const r=((c.w||24)+(old.w||3.2))/2,all=parts(old),kept=[];
     for(const run of all)for(const p of cuts(run,c,r))if(p.length)kept.push(p);
-    if(!kept.length)return Object.assign({},old,{pts:[]});
+    if(!kept.length)return Object.assign({},old,{pts:[],parts:[]});
     const unchanged=kept.length===all.length&&kept.every((seg,i)=>seg.length===all[i].length&&seg.every((p,j)=>Math.hypot(p[0]-all[i][j][0],p[1]-all[i][j][1])<1e-7));
     if(unchanged)return null;
-    return Object.assign({},old,{pts:kept.flatMap((run,i)=>i?[gap,...run]:run)});
+    return Object.assign({},old,{pts:kept.flatMap((run,i)=>i?[gap,...run]:run),parts:kept.map(run=>run.slice())});
+  }
+  function applyCut(c){
+    // Whole-sample geometry cuts keep the true caps at the cut boundary.
+    // A stationary mask can cross a sample that is between two contacts.
+    const parts=[];
+    for(let i=state.strokes.length-1;i>=0;i--){const old=state.strokes[i];if(old===c||!isInk(old)||!old.pts.length)continue;const reduced=cut(old,c);if(!reduced)continue;if(reduced.pts.length){parts.push({x:reduced,was:old});}else state.strokes.splice(i,1);}
+    // Rebuild only changes this mask actually intersected. Original samples
+    // in untouched strokes (including separate paragraphs) stay intact.
+    const hits=parts.map(p=>({was:p.was,now:p.x}));
+    state.strokes=state.strokes.map(note=>{
+      const hit=hits.find(h=>h.was===note);return hit?hit.now:note;
+    }).filter(Boolean);
   }
   function start(e,p){
-    if(!state.drawing||!state.erasing||state.eraseBackup)return;
+    if(!state.drawing||!state.erasing||state.eraseBackup&&state.eraseBackup.pending)return;
     // Snapshot the marks, never the transient eraser stroke itself.
     state.eraseBackup={canvas:state.canvas,strokes:snapshot(state.strokes.filter(s=>s&&s.tool!=='eraser')),pending:true};
   }
@@ -56,10 +68,15 @@
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
     const r=Number(s.w)||width('eraser',1),last=s._last||(s._last={x:s.pts[0][0],y:s.pts[0][1]});
     const end=s.pts[s.pts.length-1];if(!end||!Number.isFinite(end[0])||!Number.isFinite(end[1])||end[0]<0)return;
-    if(Math.hypot(end[0]-last.x,end[1]-last.y)>.1){last.x=end[0];last.y=end[1];for(let i=state.strokes.length-1;i>=0;i--){const old=state.strokes[i];if(old===s||!isInk(old)||!old.pts.length)continue;const reduced=cut(old,s);if(reduced)state.strokes[i]=reduced;}redraw();}
+    if(Math.hypot(end[0]-last.x,end[1]-last.y)>.1){last.x=end[0];last.y=end[1];}else if(!s._fresh)s._fresh=true;
+    if(!s._fresh)return;
+    s._fresh=false;applyCut(s);redraw();
   }
   function finish(s){
     if(!state.drawing||!state.erasing||!s||s.tool!=='eraser')return;
+    if(s.pts.some(p=>p[0]>=0&&Math.hypot(p[0]-s.pts[0][0],p[1]-s.pts[0][1])>.1))s._fresh=true;
+    if(s._fresh){s._fresh=false;applyCut(s);}
+    s._fresh=false;
     delete s._last;
     state.strokes=state.strokes.filter(n=>n.tool!=='eraser');
     if(state.eraseBackup&&snapshot(state.eraseBackup.strokes).some(n=>n.pts&&n.pts.length||n.type==='text'||n.type==='beauty'||n.points))state.eraseBackup.pending=false;else state.eraseBackup=null;

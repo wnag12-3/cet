@@ -7431,7 +7431,10 @@
   // One gesture engine for all inputs. mouse2 events from compatibility emulation
   // are ignored; pointerdown gets the right initial target even after capture.
   function selectionAllowed(e){
-    return (e.pointerType==='pen'||e.pointerType==='touch'||e.pointerType==='mouse')&&e.isPrimary&&e.button===0&&!currentModeBlocksDict()&&!(window.CETInk&&window.CETInk.isOn&&window.CETInk.isOn());
+    // A tablet annotation canvas can be pointer-transparent for a word tap.
+    // Its own contacts and synthetic pointer sequences must not select text.
+    if(window.CETInk&&CETInk.isOn&&(e.target.closest&&e.target.closest('#inkLayer')||e.pointerId===1&&e.__inkForwarded))return false;
+    return (e.pointerType==='pen'||e.pointerType==='touch'||e.pointerType==='mouse')&&e.isPrimary&&e.button===0&&!currentModeBlocksDict();
   }
   document.addEventListener('pointerdown', function(e){
     closeManifestForNewContact(e);
@@ -7441,6 +7444,7 @@
     var learn=e.target.closest?e.target.closest('.learnable'):null;
     if(!learn||!(e.pointerType==='pen'||e.pointerType==='touch'))return;
     var word=penWord(learn,e.clientX,e.clientY);if(!word)return;
+    if(window.CETInk&&CETInk.isOn&&e.__inkForwarded)return;
     if(penRange)clearPenRange();
     if(mouseGesture)mouseGesture=null;
     var words=Array.prototype.slice.call(learn.querySelectorAll('.w[data-word]'));
@@ -7464,6 +7468,17 @@
     var range=penRangeFor(p.learn,cur,1,at.cp);if(range)applyPenRange(range,p.learn);
   }
   document.addEventListener('lostpointercapture',function(e){if(penRange&&penRange.type==='touch'&&e.pointerId===pendingGesturePointer)penRange.pointer=null;},true);
+  document.addEventListener('ink-word-touch',function(e){
+    var w=e.target;
+    if(!w||!w.matches||!w.matches('.w[data-word]')||!window.CETInk||!CETInk.isOn())return;
+    if(isMasked()){var tx=w.closest('.tx.learnable');if(tx)revealByWord(tx,w);return;}
+    // Complete the word tap before ink's forwarding sequence starts, so the
+    // reader's drag recognizer cannot turn it into a cancelled selection.
+    if(currentModeBlocksDict())return;
+    var holder=w.closest('.learnable');
+    showWordCard(w.getAttribute('data-word'),w,holder?(holder.getAttribute('data-src')||''):'');
+    e.preventDefault();
+  },true);
   document.addEventListener('pointerup',function(e){
     if(e.pointerType==='touch'&&e.pointerId===pendingGesturePointer)pendingGesturePointer=null;
     if(!penRange||e.pointerId!==penRange.pointer||e.pointerType!==penRange.type)return;
@@ -7650,6 +7665,7 @@
   // Primary pointer owns mouse drags; mousedown only suppresses transient
   // native selection, keeping the custom range on the same contact stream.
   document.addEventListener('pointerdown',function(e){
+    if(window.CETInk&&CETInk.isOn&&e.__inkForwarded)return;
     if(e.pointerType!=='mouse'||e.button!==0||!e.isPrimary)return;
     if(!selectionAllowed(e)||!e.target.closest||e.target.closest('#selBar, #sentCard, #wordCard, #inkBar, #inkLayer, button, a, input, textarea'))return;
     var learn=e.target.closest('.learnable');if(!learn)return;

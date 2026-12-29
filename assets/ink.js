@@ -637,14 +637,14 @@
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
       return Array.isArray(all[pageKey()]) ? all[pageKey()].filter(function (s) {
-        return s && (!Array.isArray(s.pts)||s.type==='text'||s.type==='beauty'||s.pts.length>0) && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || s.type === 'track' && typeof s.trackTool === 'string' && s.trackTool!=='eraser' && Array.isArray(s.pts) || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
+        return s && (!Array.isArray(s.pts)||s.type==='text'||s.type==='beauty'||s.pts.length>0) && (s.type === 'beauty' && s.brush!=='eraser' && typeof s.brush === 'string' && Array.isArray(s.points) && s.points.length > 0 || s.type === 'inkhand-index' || s.type === 'inkhand' && s.recognition !== 'pending' || s.type === 'text' || s.type === 'track' && typeof s.trackTool === 'string' && s.trackTool!=='eraser' && Array.isArray(s.pts) || typeof s.tool === 'string' && s.tool!=='eraser' && Array.isArray(s.pts));
       }).map(function(s){if(s&&s.type==='track'){delete s.scratch;delete s.painted;}return s;}) : [];
     } catch (e) { return []; }
   }
   function saveStrokes() {
     try {
       var all = JSON.parse(localStorage.getItem(K_INK) || '{}');
-      var saved = state.strokes.filter(function (s) { return s && s.tool!=='eraser' && (s.type==='text'||s.type==='beauty'||!Array.isArray(s.pts)||s.pts.length>0); });
+      var saved = state.strokes.filter(function (s) { return s && s.tool!=='eraser' && s.trackTool!=='eraser' && (s.type==='text'||s.type==='beauty'||s.type==='inkhand'||s.type==='inkhand-index'||!Array.isArray(s.pts)||s.pts.length>0); });
       if (!state.on&&!state.drawing&&!all[pageKey()]&&window.__cetStoreKey){state.strokes=loadStrokes();if(saved.length===0){localStorage.setItem(K_INK,JSON.stringify(all));return;}}
       if (saved.length) all[pageKey()] = saved; else delete all[pageKey()];
       localStorage.setItem(K_INK, JSON.stringify(all));
@@ -1233,26 +1233,17 @@
   function paintInk(g,note){
     if(!note||!Array.isArray(note.pts))return;
     var erase=note.trackTool==='eraser'||note.tool==='eraser',raw=note.pts,w=note.w||(erase?24:3.2),p=state.dpr||window.devicePixelRatio||1;
-    var ts=note.type==='track'&&!inkBatch.length?note:null;
     var from=note.partStart||0,base=from>0?raw[from]:raw[0];
-    if(!base||base.length<2||!isFinite(base[0])||!isFinite(base[1])||base[0]<0)return;
-    var scratch=ts&&note.scratch;
-    if(ts&&scratch){sync();return;}
-    if(ts){scratch=new OffscreenCanvas(state.canvas.width,state.canvas.height);note.scratch=scratch;}
-    var d=(scratch&&scratch.getContext('2d'))||g;
-    d.save();d.globalCompositeOperation=erase?'destination-out':'source-over';d.clearRect(0,0,scratch?state.canvas.width:state.canvas.width/p,scratch?state.canvas.height:state.canvas.height/p);d.restore();
-    if(erase)return; // An active eraser is a mask on existing ink, never a visible graphite stroke.
-    d.setTransform(p,0,0,p,0,0);d.globalAlpha=note.alpha??1;d.strokeStyle=d.fillStyle=note.color||'#1d1d1f';d.lineWidth=w;d.lineCap=d.lineJoin='round';d.beginPath();
+    if(erase||!base||base.length<2||!isFinite(base[0])||!isFinite(base[1])||base[0]<0)return;
+    // Each stroke replays its own geometry. Redraw clears the page once;
+    // clearing here or reusing a last-stroke bitmap would remove earlier ink.
+    g.save();g.setTransform(p,0,0,p,0,0);g.globalAlpha=note.alpha??1;g.strokeStyle=g.fillStyle=note.color||'#1d1d1f';g.lineWidth=w;g.lineCap=g.lineJoin='round';g.beginPath();
     for(var i=from;i<raw.length;i++){
       var t=raw[i];if(!t||t.length<2||!isFinite(t[0])||!isFinite(t[1])||t[0]<0)continue;
-      if(i===from||raw[i-1][0]===-2){d.moveTo(t[0],t[1]);if(i===raw.length-1){d.arc(t[0],t[1],w/2,0,Math.PI*2);d.fill();}}
-      else {d.lineTo(t[0],t[1]);if(i===raw.length-1)d.stroke();}
+      if(i===from||raw[i-1][0]===-2){g.moveTo(t[0],t[1]);if(i===raw.length-1){g.arc(t[0],t[1],w/2,0,Math.PI*2);g.fill();}}
+      else {g.lineTo(t[0],t[1]);if(i===raw.length-1)g.stroke();}
     }
-    if(ts)sync();
-    function sync(){
-      // Composite each incremental stroke once. Do not stroke cumulative paths.
-      g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation=erase?'destination-out':'source-over';g.drawImage(scratch,0,0);g.restore();
-    }
+    g.restore();
   }
   /** 重放所有笔画（半透明笔分组合成，保证涂多遍不加深） */
   function paintNative(g,note){
@@ -1271,22 +1262,9 @@
   function redraw(){
     var g=state.ctx;if(!g)return;
     g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.clearRect(0,0,state.canvas.width,state.canvas.height);g.restore();
-    // Keep a cumulative surface per wide brush; pointerup never invalidates it.
-    if(window.CETInkPort&&window.CETInkPort.brushes){
-      // The canvas shares document coordinates with the text. Its backing store
-      // has the same CSS size, including on high-DPI or scrolled pages.
-      var dpr=state.dpr||window.devicePixelRatio||1;
-      // Thick transparent strokes retain one context across redraws. Each tile
-      // clips the damaged area; classic pens use a small cache below.
-      g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';
-      for(var ty=0;ty<state.canvas.height;ty+=256)for(var tx=0;tx<state.canvas.width;tx+=256){
-        var tw=Math.min(256,state.canvas.width-tx),th=Math.min(256,state.canvas.height-ty);
-        inkBatch.push(g);state.ctx=g;
-        g.save();g.beginPath();g.rect(tx,ty,tw,th);g.clip();g.setTransform(dpr,0,0,dpr,-tx,-ty);
-        state.strokes.forEach(function(note){paintNative(g,note);});g.restore();
-      }
-      state.ctx=g;state.strokes.forEach(function(n){if(n.scratch)n.painted=true;});inkBatch=[];g.restore();return;
-    }
+    var dpr=state.dpr||window.devicePixelRatio||1;
+    g.save();g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+    state.strokes.forEach(function(note){paintNative(g,note);});g.restore();
   }
 
   function pos(e) {
@@ -1842,7 +1820,7 @@
     function startPen(e){
       var cv=state.canvas,was=pan;
       if(pan)releasePan();
-      if(e.pointerType==='touch'&&state.tool!=='eraser')return;
+      if(e.pointerType==='touch'&&state.tool==='move')return;
       if(e.pointerType==='mouse'&&e.button!==0)return;
       if(state.tool==='move'&&e.pointerType!=='touch'){
         pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:scrollX,top:scrollY,type:e.pointerType};
@@ -1856,8 +1834,25 @@
       e.preventDefault();startStroke(e);
     }
     cv.__startPen=startPen;
+    var touchTap={};
+    function passTapToWord(e){
+      if(e.pointerType!=='touch'||state.tool!=='pen'||!state.on)return;
+      var cv=state.canvas,layer=document.getElementById('inkLayer');
+      var old=cv.style.pointerEvents,oldLayer=layer?layer.style.pointerEvents:null;
+      cv.style.pointerEvents='none';
+      if(layer)layer.style.pointerEvents='none';
+      var target=document.elementFromPoint(e.clientX,e.clientY);
+      cv.style.pointerEvents=old;
+      if(layer)layer.style.pointerEvents=oldLayer;
+      var word=target&&target.closest&&target.closest('.w[data-word]');
+      if(word)word.dispatchEvent(new CustomEvent('ink-word-touch',{bubbles:false,cancelable:true}));
+      else if(target&&target.closest&&target.closest('button,a,[data-act]'))target.closest('button,a,[data-act]').click();
+    }
     cv.addEventListener('pointerdown',function(e){
-      if(!state.on)return;startPen(e);
+      if(!state.on)return;
+      if(e.isTrusted&&e.pointerType==='touch'&&e.isPrimary&&state.tool==='pen')touchTap[e.pointerId]={x:e.clientX,y:e.clientY};
+      else delete touchTap[e.pointerId];
+      startPen(e);
     });
     cv.__endPointer=function(){releasePan();if(state.drawing)endStroke();};
     window.addEventListener('resize',function(){if(state.on)resize();});
@@ -1868,13 +1863,25 @@
         if(!state.on)return;
         if(pan&&e.pointerId===pan.id){if(e.cancelable)e.preventDefault();scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return;}
         if(!state.drawing||e.pointerId!==state.gestureId)return;
-        if(e.pointerType==='touch'&&!state.erasing)return;
+        if(e.pointerType==='touch'&&state.tool==='move')return;
         if(e.pointerType==='mouse'&&e.buttons===0)return;
         if(e.cancelable)e.preventDefault();moveStroke(e);
       },{passive:false});
       var end=function(e){
         if(!state.on)return;
         if(pan&&e.pointerId===pan.id){releasePan();}
+        var origin=touchTap[e.pointerId];
+        if(origin&&e.type==='pointerup'){
+          delete touchTap[e.pointerId];
+          if(Math.hypot(origin.x-e.clientX,origin.y-e.clientY)<8&&state.drawing){
+            var hit=state.strokes[state.strokes.length-1];
+            if(hit&&hit.type==='track'&&hit.pts.length<=2){
+              state.strokes.pop();state.drawing=false;state.gestureId=null;state.erasing=false;state.last=null;
+              if(state.canvas){try{state.canvas.releasePointerCapture(e.pointerId);}catch(ignore){}}
+              redraw();passTapToWord(e);return;
+            }
+          }
+        }
         if(state.drawing&&state.gestureId===e.pointerId){if(e.cancelable)e.preventDefault();endStroke(e);}
       };
       overlay.addEventListener('pointerup',end,true);
